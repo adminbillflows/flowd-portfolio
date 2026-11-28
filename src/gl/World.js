@@ -6,8 +6,10 @@ import { placeholderCanvas } from '../placeholder.js';
 
 const BG = new THREE.Color('#0b0b0b');
 const ACCENT = new THREE.Color('#ff5a1f');
-const SPACING = 3.4;      // distance between cards along z
 const CAM_Z = 5;
+const CENTER_Y = 0.3;     // where the playing card sits
+const AUTO_DELAY = 4.5;   // seconds of no input before the next work slides up
+const PI_GLSL = '3.14159265';
 
 export function supportsWebGL() {
   try {
@@ -37,7 +39,7 @@ export class World {
     this.camera.position.set(0, 0.2, CAM_Z);
 
     // state driven by GSAP for mode changes
-    this.state = { cardsAlpha: 0, camY: 0.2, lookY: 0, dim: 1, fluid: 1, intro: 0 };
+    this.state = { rise: 1, cardsAlpha: 0, camY: 0.2, lookY: 0, dim: 1, fluid: 1, intro: 0 };
     this.scroll = { target: 0, current: 0, velocity: 0 };
     this.pointer = { x: 0, y: 0, sx: 0, sy: 0 };
     this.drag = { active: false, startX: 0, startY: 0, lastY: 0, lastX: 0, moved: 0, yaw: 0, yawTarget: 0 };
@@ -167,99 +169,150 @@ export class World {
 
     this.cardGroup = new THREE.Group();
     this.scene.add(this.cardGroup);
-    this.cardGeo = new THREE.PlaneGeometry(2.4, 1.5, 24, 12);
+    this.cardGeo = new THREE.PlaneGeometry(1, 1, 16, 40);
+    this.cardSize = { w: 3.6, h: 2.025, step: 2.4 };
+    this.texCache = new Map();
   }
 
   // ---------- cards ----------
+  /*
+   * Home: one big work at a time. Works sit in a vertical loop; the next one rises out of the
+   * water with its lower edge curled toward the camera (the "peel" from unseen.co/projects),
+   * flattens as it reaches the centre, and the old one rolls back and floats up into the fog.
+   * scroll.current counts works, so 3.0 means the fourth work is playing.
+   */
   setWorks(works) {
-    this.cards.forEach((c) => { c.mesh.removeFromParent(); c.mesh.material.dispose(); c.texture?.dispose(); c.video?.pause(); });
+    this.cards.forEach((c) => { c.mesh.removeFromParent(); c.mesh.material.dispose(); clearTimeout(c.picTimer); });
+    this.texCache.forEach((t) => { t.dispose?.(); t.video?.pause(); });
+    this.texCache.clear();
     this.cards = [];
     this.activeIndex = -1;
     if (!works.length) return;
-    // repeat short lists so the corridor never feels empty
     const list = [];
-    while (list.length < 8) list.push(...works.map((w, i) => ({ work: w, index: i })));
-    this.length = list.length * SPACING;
+    while (list.length < 3) list.push(...works.map((w, i) => ({ work: w, index: i })));
+    this.count = list.length;
     list.forEach(({ work, index }, i) => {
-      const side = i % 2 ? 1 : -1;
       const material = new THREE.ShaderMaterial({
         transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
         uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-          uMap: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uHover: { value: 0 },
-          uAlpha: { value: 0 }, uBend: { value: 0 }, uTime: { value: 0 }, uShift: { value: 0 },
+          uMap: { value: null }, uMap2: { value: null }, uMix: { value: 0 },
+          uScale: { value: new THREE.Vector2(1, 1) }, uScale2: { value: new THREE.Vector2(1, 1) },
+          uHover: { value: 0 }, uAlpha: { value: 0 }, uBend: { value: 0 }, uTime: { value: 0 }, uShift: { value: 0 },
+          uEnter: { value: 0 }, uExit: { value: 0 }, uInnerY: { value: 0 }, uAspect: { value: 16 / 9 },
         }]),
         vertexShader: /* glsl */`
           #include <fog_pars_vertex>
-          uniform float uBend; uniform float uTime; uniform float uHover; varying vec2 vUv;
+          uniform float uBend; uniform float uTime; uniform float uHover; uniform float uEnter; uniform float uExit;
+          varying vec2 vUv; varying float vShade;
           void main(){
             vUv = uv;
             vec3 p = position;
-            p.z += sin(uv.x * 3.14159) * uBend;                      // bends with scroll speed
-            p.z += sin(p.y * 2.5 + uTime * 1.2 + p.x) * 0.025;       // idle breathing
-            p.z += sin(uv.x * 3.14159) * sin(uv.y * 3.14159) * uHover * 0.18;
+            float bx = sin(uv.x * ${PI_GLSL});
+            p.z += uEnter * pow(1.0 - uv.y, 2.2) * 1.5;           // rising: lower edge curls toward us like paper
+            p.z -= uExit * pow(uv.y, 2.0) * 1.3;                   // leaving: top edge rolls back
+            p.z += bx * uBend;                                     // middle lags with scroll speed
+            p.y -= bx * uBend * 0.12;
+            p.z += sin(p.y * 2.5 + uTime * 1.2 + p.x) * 0.02;      // idle breathing
+            p.z += bx * sin(uv.y * ${PI_GLSL}) * uHover * 0.16;
+            vShade = uEnter * 0.35 + uExit * 0.25;
             vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
             gl_Position = projectionMatrix * mvPosition;
             #include <fog_vertex>
           }`,
         fragmentShader: /* glsl */`
           #include <fog_pars_fragment>
-          uniform sampler2D uMap; uniform vec2 uScale; uniform float uHover; uniform float uAlpha; uniform float uShift;
-          varying vec2 vUv;
+          uniform sampler2D uMap; uniform sampler2D uMap2; uniform float uMix;
+          uniform vec2 uScale; uniform vec2 uScale2; uniform float uHover; uniform float uAlpha; uniform float uShift; uniform float uInnerY;
+          varying vec2 vUv; varying float vShade;
+          vec3 pick(sampler2D m, vec2 sc, vec2 st, float s){
+            vec2 uv = (st - 0.5) * sc + 0.5;
+            return vec3(texture2D(m, uv + vec2(0.0, s)).r, texture2D(m, uv).g, texture2D(m, uv - vec2(0.0, s)).b);
+          }
           void main(){
-            vec2 uv = (vUv - 0.5) * uScale * (1.0 - 0.08 * uHover) + 0.5;
-            float s = 0.0025 * uShift + 0.002 * uHover;
-            vec3 c = vec3(texture2D(uMap, uv + vec2(s, 0.0)).r, texture2D(uMap, uv).g, texture2D(uMap, uv - vec2(s, 0.0)).b);
-            c *= 0.82 + 0.18 * uHover;
-            vec2 e = smoothstep(vec2(0.0), vec2(0.006), vUv) * smoothstep(vec2(0.0), vec2(0.006), 1.0 - vUv);
+            vec2 st = (vUv - 0.5) * (0.88 - 0.04 * uHover) + 0.5 + vec2(0.0, uInnerY);   // picture drifts inside its frame
+            float s = 0.003 * uShift + 0.0015 * uHover;
+            vec3 c = pick(uMap, uScale, st, s);
+            if (uMix > 0.0) c = mix(c, pick(uMap2, uScale2, st, s), uMix);
+            c *= 0.9 + 0.1 * uHover;
+            c *= 1.0 - vShade;
+            vec2 e = smoothstep(vec2(0.0), vec2(0.004), vUv) * smoothstep(vec2(0.0), vec2(0.004), 1.0 - vUv);
             gl_FragColor = vec4(c, uAlpha * e.x * e.y);
             #include <fog_fragment>
             #include <colorspace_fragment>
           }`,
       });
       const mesh = new THREE.Mesh(this.cardGeo, material);
-      const rand = (n) => (Math.sin((i + 1) * n * 12.9898) * 43758.5453) % 1;
-      const card = {
-        mesh, work, index,
-        baseZ: -i * SPACING,
-        x: side * (1.7 + Math.abs(rand(1)) * 0.8),
-        y: 0.15 + rand(2) * 0.35,
-        hover: 0,
-      };
+      const card = { mesh, work, index, slot: i, hover: 0, zoom: 0, pics: [], pic: 0, picTimer: 0 };
+      if (work.cover?.type === 'image') card.pics.push(work.cover.url);
+      (work.stills || []).forEach((st) => card.pics.length < 6 && !card.pics.includes(st.url) && card.pics.push(st.url));
       mesh.userData.card = card;
       this.#loadTexture(card);
       this.cardGroup.add(mesh);
       this.cards.push(card);
     });
+    this.#layoutCards();
+    // the first work waits under the water while the headline shows, then rises (state.rise 0 -> 1)
+    this.scroll.target = this.scroll.current = 0;
+    this.state.rise = 0;
+    this.lastInput = this.clock.elapsedTime - (AUTO_DELAY - 1.2);
+  }
+
+  #layoutCards() {
+    const vh = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const vw = vh * this.camera.aspect;
+    const w = Math.min(vw * 0.64, vh * 0.66 * 16 / 9);
+    this.cardSize = { w, h: w * 9 / 16, step: w * 9 / 16 * 1.16 };
+  }
+
+  #fit(u, key, w, h) {
+    const planeA = 16 / 9, texA = w / h;
+    u[key].value.set(texA > planeA ? planeA / texA : 1, texA > planeA ? 1 : texA / planeA);
+  }
+
+  /** Load (once) and cache a picture as a texture. */
+  #texture(url) {
+    if (this.texCache.has(url)) return Promise.resolve(this.texCache.get(url));
+    return new Promise((res) => new THREE.TextureLoader().load(url, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; this.texCache.set(url, t); res(t);
+    }, undefined, () => res(null)));
   }
 
   #loadTexture(card) {
     const { work } = card;
     const u = card.mesh.material.uniforms;
-    const fit = (w, h) => {
-      const planeA = 2.4 / 1.5, texA = w / h;
-      u.uScale.value.set(texA > planeA ? planeA / texA : 1, texA > planeA ? 1 : texA / planeA);
-    };
-    const usePlaceholder = () => {
-      const t = new THREE.CanvasTexture(placeholderCanvas(work, card.index));
-      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-      card.texture = t; u.uMap.value = t; fit(1200, 750);
-    };
-    usePlaceholder();
-    if (!work.cover) return;
-    if (work.cover.type === 'video') {
+    const t = new THREE.CanvasTexture(placeholderCanvas(work, card.index));
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    u.uMap.value = t; this.#fit(u, 'uScale', 1200, 750);
+    if (work.cover?.type === 'video') {
       const v = document.createElement('video');
       Object.assign(v, { src: work.cover.url, muted: true, loop: true, playsInline: true, crossOrigin: 'anonymous' });
       v.addEventListener('loadeddata', () => {
-        const t = new THREE.VideoTexture(v); t.colorSpace = THREE.SRGBColorSpace;
-        card.texture?.dispose(); card.texture = t; card.video = v; u.uMap.value = t; fit(v.videoWidth, v.videoHeight);
+        const vt = new THREE.VideoTexture(v); vt.colorSpace = THREE.SRGBColorSpace; vt.video = v;
+        this.texCache.set(work.cover.url, vt);
+        u.uMap.value = vt; this.#fit(u, 'uScale', v.videoWidth, v.videoHeight);
       }, { once: true });
       v.play().catch(() => {});
-    } else {
-      new THREE.TextureLoader().load(work.cover.url, (t) => {
-        t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-        card.texture?.dispose(); card.texture = t; u.uMap.value = t; fit(t.image.width, t.image.height);
-      });
+    } else if (card.pics.length) {
+      this.#texture(card.pics[0]).then((tx) => { if (tx && card.pic === 0) { u.uMap.value = tx; this.#fit(u, 'uScale', tx.image.width, tx.image.height); } });
     }
+  }
+
+  /** While a work is playing, cross-fade through its stills so the still frame feels like footage. */
+  #playPics(card) {
+    this.cards.forEach((c) => { clearTimeout(c.picTimer); });
+    if (card.pics.length < 2) return;
+    const u = card.mesh.material.uniforms;
+    const next = async () => {
+      const k = (card.pic + 1) % card.pics.length;
+      const tx = await this.#texture(card.pics[k]);
+      if (!tx || this.cards[this.activeSlot] !== card) return;
+      u.uMap2.value = tx; this.#fit(u, 'uScale2', tx.image.width, tx.image.height);
+      gsap.fromTo(u.uMix, { value: 0 }, { value: 1, duration: 1.1, ease: 'power2.inOut', onComplete: () => {
+        u.uMap.value = tx; u.uScale.value.copy(u.uScale2.value); u.uMix.value = 0; card.pic = k;
+        card.picTimer = setTimeout(next, 2400);
+      } });
+    };
+    card.picTimer = setTimeout(next, 1800);
   }
 
   // ---------- post processing ----------
@@ -305,8 +358,8 @@ export class World {
         const dy = e.clientY - this.drag.lastY, dx = e.clientX - this.drag.lastX;
         this.drag.moved += Math.abs(dx) + Math.abs(dy);
         if (this.mode === 'home' && this.interactive) {
-          this.scroll.target -= dy * 0.012;
-          this.drag.yawTarget = THREE.MathUtils.clamp(this.drag.yawTarget + dx * 0.0015, -0.45, 0.45);
+          this.#touchInput();
+          this.scroll.target -= dy / (innerHeight * 0.55);
         }
         this.drag.lastY = e.clientY; this.drag.lastX = e.clientX;
       }
@@ -319,18 +372,30 @@ export class World {
       if (!this.drag.active) return;
       this.drag.active = false;
       document.body.classList.remove('is-dragging');
+      if (this.mode === 'home' && this.drag.moved >= 6) this.#snap();
       if (this.drag.moved < 6 && this.hovered && this.mode === 'home' && this.interactive) this.cb.onCardClick?.(this.hovered);
     });
     addEventListener('wheel', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
-      this.scroll.target += (e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0045;
+      this.#touchInput();
+      this.scroll.target += THREE.MathUtils.clamp((e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0018, -0.6, 0.6);
+      clearTimeout(this.snapTimer);
+      this.snapTimer = setTimeout(() => this.#snap(), 160);
     }, { passive: true });
     addEventListener('keydown', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') this.scroll.target += SPACING;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') this.scroll.target -= SPACING;
+      const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (step) { this.#touchInput(); this.scroll.target = Math.round(this.scroll.target) + step; }
     });
   }
+
+  #touchInput() {
+    this.lastInput = this.clock.elapsedTime;
+    this.autoTween?.kill(); this.autoTween = null;
+    if (this.state.rise < 1 && !this.rising) this.rising = gsap.to(this.state, { rise: 1, duration: 1.4, ease: 'power3.out', onComplete: () => { this.rising = null; } });
+  }
+
+  #snap() { gsap.to(this.scroll, { target: Math.round(this.scroll.target), duration: 0.9, ease: 'expo.out', overwrite: true }); }
 
   resize() {
     const w = innerWidth, h = innerHeight, pr = this.renderer.getPixelRatio();
@@ -338,6 +403,7 @@ export class World {
     this.camera.aspect = w / h;
     this.camera.fov = w / h < 0.8 ? 58 : 42;   // wider lens on portrait phones
     this.camera.updateProjectionMatrix();
+    this.#layoutCards();
     this.sceneRT.setSize(w * pr, h * pr);
     this.fluid.setAspect(w / h);
     this.floor.material.uniforms.uRes.value.set(w * pr, h * pr);
@@ -357,20 +423,32 @@ export class World {
       duration: d, ease: 'expo.inOut', overwrite: true,
     });
     if (!home) this.#setHover(null);
+    else this.cards.forEach((c) => { c.zoom = 0; });
+    this.lastInput = this.clock.elapsedTime;
   }
 
   intro() {
+    this.lastInput = this.clock.elapsedTime - (AUTO_DELAY - 3.2);
     gsap.fromTo(this.state, { intro: 0 }, { intro: 1, duration: 3.2, ease: 'expo.out' });
   }
 
   /** Fly toward a card, used right before navigating to its project page. */
   focusCard(card) {
     this.interactive = false;
-    const z = card.mesh.position.z;
-    return gsap.to(this.scroll, { target: this.scroll.current + (CAM_Z - 2.2 - z), duration: 1.0, ease: 'expo.inOut' });
+    this.autoTween?.kill();
+    const d = this.#offset(card);
+    return gsap.timeline()
+      .to(this.scroll, { target: this.scroll.current + d, duration: 0.7, ease: 'expo.out', overwrite: true }, 0)
+      .to(card, { zoom: 1, duration: 1.0, ease: 'expo.inOut' }, 0.05);
   }
 
   scrollBy(amount) { this.scroll.target += amount; }
+
+  /** How far a card is from the middle, in works: 0 playing, +1 next (below), -1 previous (above). */
+  #offset(c) {
+    const N = this.count || 1;
+    return ((((c.slot - this.scroll.current) % N) + N + N / 2) % N) - N / 2;
+  }
 
   #setHover(card) {
     if (this.hovered === card) return;
@@ -398,31 +476,47 @@ export class World {
     const introOffset = (1 - this.state.intro) * 6;
     this.camera.position.set(p.sx * 0.35, this.state.camY + p.sy * 0.18 + introOffset * 0.3, CAM_Z + introOffset);
     this.camera.lookAt(p.sx * 0.6 + Math.sin(this.drag.yaw) * 8, this.state.lookY + p.sy * 0.25, -10);
-    this.camera.rotateZ(-s.velocity * 0.02);
+    this.camera.rotateZ(-s.velocity * 0.06);
 
-    // cards
-    const L = this.length || 1;
-    const near = CAM_Z - 0.6;
+    // cards: a vertical loop, one work in the middle
+    const { w: cw, h: ch, step } = this.cardSize;
+    const bend = THREE.MathUtils.clamp(s.velocity * 9, -0.5, 0.5);
     let best = null, bestD = Infinity;
     for (const c of this.cards) {
-      const z = near - (((near - (c.baseZ + s.current)) % L) + L) % L;
-      c.mesh.position.set(c.x, c.y + Math.sin(t * 0.5 + c.baseZ) * 0.06, z);
-      c.mesh.rotation.y = -c.x * 0.09 + this.drag.yaw * 0.3;
-      const alpha = THREE.MathUtils.smoothstep(z, near - L, near - L + 4) * (1 - THREE.MathUtils.smoothstep(z, CAM_Z - 4.2, near - 0.4));
+      const o = this.#offset(c);
+      const d = o + (1 - this.state.rise);
       const u = c.mesh.material.uniforms;
+      const enter = THREE.MathUtils.clamp(d, 0, 1.4);
+      const exit = THREE.MathUtils.clamp(-d, 0, 1.4);
+      c.mesh.visible = Math.abs(d) < 1.5;
+      if (!c.mesh.visible) continue;
+      c.mesh.scale.set(cw * (1 + c.zoom * 0.25), ch * (1 + c.zoom * 0.25), 1);
+      c.mesh.position.set(0, CENTER_Y - d * step + Math.sin(t * 0.6 + c.slot) * 0.03, enter * 0.9 - exit * 0.5 + c.zoom * 1.6);
+      c.mesh.rotation.set(-enter * 0.12 + exit * 0.18, p.sx * 0.06, 0);
       c.hover += ((this.hovered === c ? 1 : 0) - c.hover) * k;
       u.uHover.value = c.hover;
-      u.uAlpha.value = alpha * this.state.cardsAlpha;
-      u.uBend.value = THREE.MathUtils.clamp(s.velocity * 2.5, -0.6, 0.6);
-      u.uShift.value = Math.min(Math.abs(s.velocity) * 4, 1);
+      u.uEnter.value = THREE.MathUtils.smoothstep(enter, 0, 1);
+      u.uExit.value = THREE.MathUtils.smoothstep(exit, 0, 1);
+      u.uInnerY.value = THREE.MathUtils.clamp(d, -1, 1) * 0.08;
+      u.uAlpha.value = (1 - THREE.MathUtils.smoothstep(exit, 0.3, 0.85)) * (1 - THREE.MathUtils.smoothstep(enter, 0.85, 1.05)) * this.state.cardsAlpha * (o < -0.01 && this.state.rise < 1 ? 0 : 1);
+      u.uBend.value = bend;
+      u.uShift.value = Math.min(Math.abs(s.velocity) * 30, 1);
       u.uTime.value = t;
-      c.mesh.visible = u.uAlpha.value > 0.003;
-      const d = Math.abs(z - 0.4);
-      if (d < bestD) { bestD = d; best = c; }
+      if (Math.abs(o) < bestD) { bestD = Math.abs(o); best = c; }
     }
-    if (best && best.index !== this.activeIndex) {
+    if (best && best.slot !== this.activeSlot) {
+      this.activeSlot = best.slot;
       this.activeIndex = best.index;
       this.cb.onActiveChange?.(best);
+      this.#playPics(best);
+    }
+
+    // auto-advance: after a few quiet seconds the next work slides up
+    const idle = t - (this.lastInput ?? 0);
+    if (this.mode === 'home' && this.interactive && this.state.intro > 0.9 && this.cards.length && !this.drag.active && !this.autoTween && idle > AUTO_DELAY) {
+      this.autoTween = this.state.rise < 1
+        ? gsap.to(this.state, { rise: 1, duration: 2.2, ease: 'power3.inOut', onComplete: () => { this.autoTween = null; this.lastInput = this.clock.elapsedTime; } })
+        : gsap.to(s, { target: Math.round(s.target) + 1, duration: 2.0, ease: 'power3.inOut', onComplete: () => { this.autoTween = null; this.lastInput = this.clock.elapsedTime; } });
     }
 
     // hover picking (home only, not while dragging)
@@ -440,7 +534,7 @@ export class World {
     this.rings[0].rotation.z = t * 0.05; this.rings[1].rotation.z = -t * 0.035;
     this.rings[0].rotation.y = Math.sin(t * 0.1) * 0.3;
     this.dust.material.uniforms.uTime.value = t;
-    this.dust.material.uniforms.uScroll.value = s.current;
+    this.dust.material.uniforms.uScroll.value = s.current * this.cardSize.step;
 
     // render: fluid -> scene -> post
     this.fluid.update();

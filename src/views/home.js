@@ -7,6 +7,20 @@ import { placeholderURL } from '../placeholder.js';
 const reelMQ = matchMedia('(max-width: 767px)');
 const useReel = () => reelMQ.matches;
 
+// The home page shows the works in a new random order on every visit (kept while you browse the site).
+let order = null;
+function homeList(ctx) {
+  const featured = ctx.works.filter((w) => w.featured);
+  const base = featured.length ? featured : ctx.works;
+  const key = base.map((w) => w.slug).join('|');
+  if (!order || order.key !== key) {
+    const list = base.slice();
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    order = { key, list };
+  }
+  return order.list;
+}
+
 /** Pictures for one frame: the cover first, then a few gallery stills to cross-fade through. */
 function framePics(w, i) {
   const pics = [];
@@ -98,8 +112,7 @@ export const home = {
   get mode() { return useReel() ? 'reel' : 'home'; },
   title: (ctx) => ctx.settings.siteName,
   render(ctx) {
-    const works = ctx.works.filter((w) => w.featured);
-    const list = works.length ? works : ctx.works;
+    const list = homeList(ctx);
     if (useReel()) return reelHTML(ctx, list);
     if (!ctx.world) {
       // reduced-motion / no-WebGL version: a calm grid
@@ -125,7 +138,7 @@ export const home = {
           <span class="home__work-title"></span>
         </a>
       </div>
-      <div class="home__hint"><span class="mouse"><i></i></span>Scroll or drag to explore</div>
+      <div class="home__hint"><span class="mouse"><i></i></span>Scroll or drag for the next work</div>
       <a class="home__all" href="/work" data-link>All works <sup>${pad(ctx.works.length)}</sup></a>
     </section>`;
   },
@@ -134,8 +147,7 @@ export const home = {
     gsap.from(el.querySelectorAll('.home__title .w > span'), { yPercent: 110, duration: 1.4, stagger: 0.06, ease: 'expo.out', delay: 0.3 });
     gsap.from(el.querySelectorAll('.home__kicker, .home__now, .home__hint, .home__all'), { opacity: 0, y: 20, duration: 1.2, stagger: 0.08, delay: 0.6, ease: 'expo.out' });
     if (!ctx.world) return;
-    const works = ctx.works.filter((w) => w.featured);
-    ctx.world.setWorks(works.length ? works : ctx.works);
+    ctx.world.setWorks(homeList(ctx));
     const idx = el.querySelector('.home__idx');
     const link = el.querySelector('[data-current]');
     const cat = el.querySelector('.home__work-cat');
@@ -164,9 +176,9 @@ export const home = {
     const hero = el.querySelector('.home__hero');
     const start = ctx.world.scroll.current;
     const fade = () => {
-      const d = Math.abs(ctx.world.scroll.current - start);
-      hero.style.opacity = Math.max(0, 1 - d / 4);
-      hero.style.transform = `translateY(${-d * 12}px)`;
+      const d = Math.abs(ctx.world.scroll.current - start) + ctx.world.state.rise * 0.45;
+      hero.style.opacity = Math.max(0, 1 - d / 0.45);
+      hero.style.transform = `translateY(${-d * 80}px)`;
     };
     gsap.ticker.add(fade);
     return () => { gsap.ticker.remove(fade); ctx.onActive = null; removeEventListener('wheel', off); removeEventListener('pointerdown', off); };
