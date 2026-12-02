@@ -132,6 +132,7 @@ function mountStage(el, stage) {
     screen.classList.toggle('is-vertical', isVertical(u));
     // our shield only makes sense where we can control the player
     shield.hidden = touch || kind(u) === 'other';
+    requestAnimationFrame(() => fitShield());
     clearTimeout(startTimer);
     screen.innerHTML = `<iframe src="${esc(embedURL(u))}" title="video ${n + 1}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
     frame = screen.querySelector('iframe');
@@ -140,6 +141,18 @@ function mountStage(el, stage) {
     if (audio.enabled) { setSound(false); document.body.classList.remove('sound-on'); }
   };
   stage.querySelectorAll('.player__item').forEach((b) => b.addEventListener('click', () => load(+b.dataset.i)));
+  // The shield (click = pause/play) covers the picture only. It must leave the player's own control bar free,
+  // or a click on the red progress bar lands on the shield and pauses the video instead of seeking.
+  // YouTube's bar grows on big players, so keep the bottom 13% (at least 120px) uncovered.
+  const fitShield = () => {
+    const r = screen.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    Object.assign(shield.style, {
+      top: `${r.top - sr.top}px`, left: `${r.left - sr.left}px`, width: `${r.width}px`,
+      height: `${Math.max(0, r.height - Math.max(120, r.height * 0.13))}px`,
+    });
+  };
+  fitShield();
+  addEventListener('resize', fitShield);
   let clickTimer;
   shield.addEventListener('click', (e) => {
     if (e.detail > 1) { clearTimeout(clickTimer); return; }
@@ -200,6 +213,7 @@ function mountStage(el, stage) {
     clearTimeout(timer); clearTimeout(startTimer);
     document.removeEventListener('fullscreenchange', onFsChange);
     removeEventListener('keydown', onKey);
+    removeEventListener('resize', fitShield);
     if (document.fullscreenElement) document.exitFullscreen?.();
     events.forEach((ev) => removeEventListener(ev, wake));
     document.body.classList.remove('ui-idle');
