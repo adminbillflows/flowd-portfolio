@@ -97,6 +97,9 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; user-select:
 .w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .08em; }
 .w > span { display: inline-block; }
 .home__title .w:nth-child(even) > span { color: var(--accent); }
+.home__mini { position: absolute; left: 0; right: 0; top: calc(var(--gutter) + 5px); margin: 0; text-align: center; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-display); text-transform: uppercase; font-size: clamp(16px, 1.6vw, 24px); line-height: 1; letter-spacing: .02em; }
+.home__mini .w:nth-child(even) > span { color: var(--accent); }
 .home__now { position: absolute; left: var(--gutter); bottom: var(--gutter); display: flex; align-items: flex-end; gap: 28px; }
 .home__count { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--muted); }
 .home__idx { color: var(--fg); font-size: 44px; font-family: var(--font-display); line-height: 1; }

@@ -11,6 +11,24 @@ const CENTER_Y = 0.3;     // where the playing card sits
 const AUTO_DELAY = 4.5;   // seconds of no input before the next work slides up
 const PI_GLSL = '3.14159265';
 
+/** One wheel event -> -1, 0 or 1 work to move. Exported for tests. */
+export function wheelStep(w, dy, now) {
+  const a = Math.abs(dy), gap = now - w.last;
+  w.last = now;
+  if (w.locked) {
+    const quiet = gap > 220;
+    const newSwipe = now - w.lockedAt > 500 && a > w.min * 2 + 6;   // deltas grow again: a fresh swipe
+    w.min = Math.min(w.min, a);
+    if (!quiet && !newSwipe) return 0;
+    w.locked = false; w.acc = 0;
+  } else if (gap > 220) w.acc = 0;
+  w.acc += dy;
+  if (Math.abs(w.acc) < 24) return 0;
+  const dir = Math.sign(w.acc);
+  w.acc = 0; w.locked = true; w.lockedAt = now; w.min = a;
+  return dir;
+}
+
 export function supportsWebGL() {
   try {
     const c = document.createElement('canvas');
@@ -365,7 +383,8 @@ export class World {
       }
     }, { passive: true });
     this.canvas.addEventListener('pointerdown', (e) => {
-      Object.assign(this.drag, { active: true, lastY: e.clientY, lastX: e.clientX, moved: 0 });
+      Object.assign(this.drag, { active: true, lastY: e.clientY, lastX: e.clientX, moved: 0, startTarget: Math.round(this.scroll.target) });
+      gsap.killTweensOf(this.scroll);
       document.body.classList.add('is-dragging');
     });
     addEventListener('pointerup', () => {
@@ -375,17 +394,19 @@ export class World {
       if (this.mode === 'home' && this.drag.moved >= 6) this.#snap();
       if (this.drag.moved < 6 && this.hovered && this.mode === 'home' && this.interactive) this.cb.onCardClick?.(this.hovered);
     });
+    // Wheel and touchpad move exactly one work per gesture. A touchpad keeps sending ever smaller
+    // deltas while its momentum dies out; those are ignored. A pause, or a delta that grows again
+    // (a new swipe), starts the next gesture.
     addEventListener('wheel', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
-      this.#touchInput();
-      this.scroll.target += THREE.MathUtils.clamp((e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) * 0.0018, -0.6, 0.6);
-      clearTimeout(this.snapTimer);
-      this.snapTimer = setTimeout(() => this.#snap(), 160);
+      const dy = (e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
+      const dir = wheelStep(this.wheel || (this.wheel = { acc: 0, last: -1e9, lockedAt: -1e9, min: 0, locked: false }), dy, performance.now());
+      if (dir) this.step(dir);
     }, { passive: true });
     addEventListener('keydown', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
       const step = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
-      if (step) { this.#touchInput(); this.scroll.target = Math.round(this.scroll.target) + step; }
+      if (step) this.step(step);
     });
   }
 
@@ -395,7 +416,21 @@ export class World {
     if (this.state.rise < 1 && !this.rising) this.rising = gsap.to(this.state, { rise: 1, duration: 1.4, ease: 'power3.out', onComplete: () => { this.rising = null; } });
   }
 
-  #snap() { gsap.to(this.scroll, { target: Math.round(this.scroll.target), duration: 0.9, ease: 'expo.out', overwrite: true }); }
+  /** Slide to the next (1) or previous (-1) work. */
+  step(dir) {
+    this.#touchInput();
+    if (this.state.rise < 1) return;          // the first input only lifts the first work out of the water
+    const to = Math.round(this.scroll.target) + dir;
+    gsap.to(this.scroll, { target: to, duration: 1.5, ease: 'power3.inOut', overwrite: true });
+  }
+
+  /** After a drag, settle on a work: a short pull is enough to go to the next one. */
+  #snap() {
+    const from = this.drag.startTarget ?? Math.round(this.scroll.target);
+    const moved = this.scroll.target - from;
+    const to = Math.abs(moved) > 0.12 ? from + Math.sign(moved) * Math.max(1, Math.round(Math.abs(moved))) : from;
+    gsap.to(this.scroll, { target: to, duration: 1.1, ease: 'power3.out', overwrite: true });
+  }
 
   resize() {
     const w = innerWidth, h = innerHeight, pr = this.renderer.getPixelRatio();

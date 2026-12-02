@@ -131,6 +131,7 @@ export const home = {
         <p class="home__kicker">Portfolio — ${new Date().getFullYear()}</p>
         <h1 class="home__title">${splitWords(ctx.settings.tagline)}</h1>
       </div>
+      <p class="home__mini" aria-hidden="true">${splitWords(ctx.settings.tagline)}</p>
       <div class="home__now">
         <div class="home__count"><span class="home__idx">01</span><span class="home__sep">/</span><span>${pad(list.length)}</span></div>
         <a class="home__work" href="#" data-current>
@@ -172,13 +173,17 @@ export const home = {
     const hint = el.querySelector('.home__hint');
     const off = () => { gsap.to(hint, { opacity: 0, duration: 0.6 }); removeEventListener('wheel', off); removeEventListener('pointerdown', off); };
     addEventListener('wheel', off, { passive: true }); addEventListener('pointerdown', off);
-    // the big headline fades away once you start travelling through the cards
+    // once the first work rises, the big headline shrinks away to the top and stays there as one small line
     const hero = el.querySelector('.home__hero');
+    const mini = el.querySelectorAll('.home__mini .w > span');
+    gsap.set(mini, { yPercent: 110 });
     const start = ctx.world.scroll.current;
+    let docked = false;
     const fade = () => {
-      const d = Math.abs(ctx.world.scroll.current - start) + ctx.world.state.rise * 0.45;
-      hero.style.opacity = Math.max(0, 1 - d / 0.45);
-      hero.style.transform = `translateY(${-d * 80}px)`;
+      if (docked || (ctx.world.state.rise < 0.05 && Math.abs(ctx.world.scroll.current - start) < 0.05)) return;
+      docked = true;
+      gsap.to(hero, { y: () => -hero.offsetTop + 10, scale: 0.28, opacity: 0, transformOrigin: '0% 0%', duration: 1.2, ease: 'expo.inOut' });
+      gsap.to(mini, { yPercent: 0, duration: 1.1, stagger: 0.05, ease: 'expo.out', delay: 0.55 });
     };
     gsap.ticker.add(fade);
     return () => { gsap.ticker.remove(fade); ctx.onActive = null; removeEventListener('wheel', off); removeEventListener('pointerdown', off); };
