@@ -10,24 +10,8 @@ const CAM_Z = 5;
 const CENTER_Y = 0.3;     // where the playing card sits
 const AUTO_DELAY = 4.5;   // seconds of no input before the next work slides up
 const PI_GLSL = '3.14159265';
-
-/** One wheel event -> -1, 0 or 1 work to move. Exported for tests. */
-export function wheelStep(w, dy, now) {
-  const a = Math.abs(dy), gap = now - w.last;
-  w.last = now;
-  if (w.locked) {
-    const quiet = gap > 220;
-    const newSwipe = now - w.lockedAt > 500 && a > w.min * 2 + 6;   // deltas grow again: a fresh swipe
-    w.min = Math.min(w.min, a);
-    if (!quiet && !newSwipe) return 0;
-    w.locked = false; w.acc = 0;
-  } else if (gap > 220) w.acc = 0;
-  w.acc += dy;
-  if (Math.abs(w.acc) < 24) return 0;
-  const dir = Math.sign(w.acc);
-  w.acc = 0; w.locked = true; w.lockedAt = now; w.min = a;
-  return dir;
-}
+const FILM_MX = '0.07';   // film side band (holes), share of the frame width
+const FILM_MY = '0.03';   // gap above and below each picture, share of the frame height
 
 export function supportsWebGL() {
   try {
@@ -246,15 +230,27 @@ export class World {
             vec2 uv = (st - 0.5) * sc + 0.5;
             return vec3(texture2D(m, uv + vec2(0.0, s)).r, texture2D(m, uv).g, texture2D(m, uv - vec2(0.0, s)).b);
           }
+          uniform float uAspect;
+          float box(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
           void main(){
-            vec2 st = (vUv - 0.5) * (0.88 - 0.04 * uHover) + 0.5 + vec2(0.0, uInnerY);   // picture drifts inside its frame
+            // film frame: dark base with sprocket holes down both sides, the picture inside
+            vec2 m = vec2(${FILM_MX}, ${FILM_MY});
+            vec2 pv = (vUv - m) / (1.0 - 2.0 * m);
+            vec2 st = (pv - 0.5) * (0.88 - 0.04 * uHover) + 0.5 + vec2(0.0, uInnerY);   // picture drifts inside its frame
             float s = 0.003 * uShift + 0.0015 * uHover;
             vec3 c = pick(uMap, uScale, st, s);
             if (uMix > 0.0) c = mix(c, pick(uMap2, uScale2, st, s), uMix);
             c *= 0.9 + 0.1 * uHover;
+            vec2 inPic = step(vec2(0.0), pv) * step(pv, vec2(1.0));
+            vec3 film = vec3(0.016, 0.014, 0.012);
+            c = mix(film, c, inPic.x * inPic.y);
+            // sprocket holes: 6 per frame each side, measured in frame-height units so they stay square
+            float side = min(vUv.x, 1.0 - vUv.x) * uAspect;          // distance from the long edge
+            float cy = fract(vUv.y * 6.0) - 0.5;
+            float hole = box(vec2(side - m.x * uAspect * 0.5, cy / 6.0), vec2(m.x * uAspect * 0.2, 0.026), 0.008);
+            float holeA = 1.0 - smoothstep(-0.002, 0.002, hole);
             c *= 1.0 - vShade;
-            vec2 e = smoothstep(vec2(0.0), vec2(0.004), vUv) * smoothstep(vec2(0.0), vec2(0.004), 1.0 - vUv);
-            gl_FragColor = vec4(c, uAlpha * e.x * e.y);
+            gl_FragColor = vec4(c, uAlpha * (1.0 - holeA * (1.0 - inPic.x)));
             #include <fog_fragment>
             #include <colorspace_fragment>
           }`,
@@ -278,8 +274,10 @@ export class World {
   #layoutCards() {
     const vh = 2 * CAM_Z * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const vw = vh * this.camera.aspect;
-    const w = Math.min(vw * 0.64, vh * 0.66 * 16 / 9);
-    this.cardSize = { w, h: w * 9 / 16, step: w * 9 / 16 * 1.16 };
+    const pw = Math.min(vw * 0.6, vh * 0.62 * 16 / 9);          // picture
+    const w = pw / (1 - 2 * +FILM_MX), h = pw * 9 / 16 / (1 - 2 * +FILM_MY);   // whole film frame
+    this.cardSize = { w, h, step: h };                          // frames touch, like one strip of film
+    this.cards?.forEach((c) => { c.mesh.material.uniforms.uAspect.value = w / h; });
   }
 
   #fit(u, key, w, h) {
@@ -391,17 +389,20 @@ export class World {
       if (!this.drag.active) return;
       this.drag.active = false;
       document.body.classList.remove('is-dragging');
-      if (this.mode === 'home' && this.drag.moved >= 6) this.#snap();
+      if (this.mode === 'home' && this.drag.moved >= 6) this.#snap(this.drag.startTarget);
       if (this.drag.moved < 6 && this.hovered && this.mode === 'home' && this.interactive) this.cb.onCardClick?.(this.hovered);
     });
-    // Wheel and touchpad move exactly one work per gesture. A touchpad keeps sending ever smaller
-    // deltas while its momentum dies out; those are ignored. A pause, or a delta that grows again
-    // (a new swipe), starts the next gesture.
+    // Wheel and touchpad scroll the strip freely (fast flicks pass several works);
+    // when the input stops, it settles on the nearest work in the direction you were going.
     addEventListener('wheel', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
       const dy = (e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY) + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0);
-      const dir = wheelStep(this.wheel || (this.wheel = { acc: 0, last: -1e9, lockedAt: -1e9, min: 0, locked: false }), dy, performance.now());
-      if (dir) this.step(dir);
+      if (this.state.rise < 1) { this.#touchInput(); return; }
+      if (this.gestureFrom === undefined) { this.gestureFrom = Math.round(this.scroll.target); gsap.killTweensOf(this.scroll); }
+      this.#touchInput();
+      this.scroll.target += THREE.MathUtils.clamp(dy * 0.0024, -0.5, 0.5);
+      clearTimeout(this.snapTimer);
+      this.snapTimer = setTimeout(() => { this.#snap(this.gestureFrom); this.gestureFrom = undefined; }, 140);
     }, { passive: true });
     addEventListener('keydown', (e) => {
       if (this.mode !== 'home' || !this.interactive) return;
@@ -425,10 +426,9 @@ export class World {
   }
 
   /** After a drag, settle on a work: a short pull is enough to go to the next one. */
-  #snap() {
-    const from = this.drag.startTarget ?? Math.round(this.scroll.target);
+  #snap(from = this.drag.startTarget ?? Math.round(this.scroll.target)) {
     const moved = this.scroll.target - from;
-    const to = Math.abs(moved) > 0.12 ? from + Math.sign(moved) * Math.max(1, Math.round(Math.abs(moved))) : from;
+    const to = Math.abs(moved) > 0.12 ? from + Math.sign(moved) * Math.max(1, Math.round(Math.abs(moved) + 0.25)) : from;
     gsap.to(this.scroll, { target: to, duration: 1.1, ease: 'power3.out', overwrite: true });
   }
 
@@ -522,18 +522,18 @@ export class World {
       const d = o + (1 - this.state.rise);
       const u = c.mesh.material.uniforms;
       const enter = THREE.MathUtils.clamp(d, 0, 1.4);
-      const exit = THREE.MathUtils.clamp(-d, 0, 1.4);
-      c.mesh.visible = Math.abs(d) < 1.5;
+      const exit = THREE.MathUtils.clamp(-d, 0, 2.2);
+      c.mesh.visible = d > -2.2 && d < 1.5;
       if (!c.mesh.visible) continue;
       c.mesh.scale.set(cw * (1 + c.zoom * 0.25), ch * (1 + c.zoom * 0.25), 1);
-      c.mesh.position.set(0, CENTER_Y - d * step + Math.sin(t * 0.6 + c.slot) * 0.03, enter * 0.9 - exit * 0.5 + c.zoom * 1.6);
-      c.mesh.rotation.set(-enter * 0.12 + exit * 0.18, p.sx * 0.06, 0);
+      c.mesh.position.set(0, CENTER_Y - d * step + Math.sin(t * 0.6 + c.slot) * 0.03, enter * 0.35 - exit * 0.25 + c.zoom * 1.6);
+      c.mesh.rotation.set(-enter * 0.06 + exit * 0.08, p.sx * 0.06, 0);
       c.hover += ((this.hovered === c ? 1 : 0) - c.hover) * k;
       u.uHover.value = c.hover;
-      u.uEnter.value = THREE.MathUtils.smoothstep(enter, 0, 1);
-      u.uExit.value = THREE.MathUtils.smoothstep(exit, 0, 1);
+      u.uEnter.value = THREE.MathUtils.smoothstep(enter, 0, 1) * 0.7;
+      u.uExit.value = THREE.MathUtils.smoothstep(exit, 0, 1.6) * 0.6;
       u.uInnerY.value = THREE.MathUtils.clamp(d, -1, 1) * 0.08;
-      u.uAlpha.value = (1 - THREE.MathUtils.smoothstep(exit, 0.3, 0.85)) * (1 - THREE.MathUtils.smoothstep(enter, 0.85, 1.05)) * this.state.cardsAlpha * (o < -0.01 && this.state.rise < 1 ? 0 : 1);
+      u.uAlpha.value = (1 - THREE.MathUtils.smoothstep(exit, 1.0, 2.0)) * (1 - THREE.MathUtils.smoothstep(enter, 1.1, 1.45)) * this.state.cardsAlpha * (o < -0.01 && this.state.rise < 1 ? 0 : 1);
       u.uBend.value = bend;
       u.uShift.value = Math.min(Math.abs(s.velocity) * 30, 1);
       u.uTime.value = t;
