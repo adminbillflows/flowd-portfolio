@@ -46,17 +46,17 @@ export const contact = {
         <p class="ph__swipe">ปัดซ้ายเพื่อส่งข้อความ →</p>` },
       { cls: 'ph-contact ph-contact--form', html: formHTML(ctx) },
     ] });
-    return `<section class="page contact">
-      <header class="page__head">
-        <p class="page__kicker">06 — Contact</p>
-        <h1 class="contact__big"><span class="w"><span>Let's make</span></span> <span class="w"><span><em>something move.</em></span></span></h1>
-      </header>
+    return `<section class="page contact contact--fit">
       <div class="contact__grid">
-        <div class="contact__info" data-reveal>
-          <a class="contact__mail" href="mailto:${esc(s.email)}">${esc(s.email)}</a>
-          ${s.phone ? `<p><a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a></p>` : ''}
-          ${s.address ? `<p>${esc(s.address)}</p>` : ''}
-          <ul class="contact__socials">${(s.socials || []).map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a></li>`).join('')}</ul>
+        <div class="contact__side">
+          <p class="page__kicker">06 — Contact</p>
+          <h1 class="contact__big"><span class="w"><span>Let's make</span></span> <span class="w"><span><em>something</em></span></span> <span class="w"><span><em>move.</em></span></span></h1>
+          <div class="contact__info" data-reveal>
+            <a class="contact__mail" href="mailto:${esc(s.email)}">${esc(s.email)}</a>
+            ${s.phone ? `<p><a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a></p>` : ''}
+            ${s.address ? `<p>${esc(s.address)}</p>` : ''}
+            <ul class="contact__socials">${(s.socials || []).map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a></li>`).join('')}</ul>
+          </div>
         </div>
         ${formHTML(ctx, 'data-reveal')}
       </div>
