@@ -16,7 +16,7 @@ export const project = {
     const next = ctx.works[(i + 1) % ctx.works.length];
     const meta = [['Client', w.client], ['Role', w.role], ['Team', w.credits], ['Year', w.year], ['Category', w.category]].filter(([, v]) => v);
     const videos = w.videos || [];
-    const list = STATIC ? [] : videos.filter((u) => embedURL(u));
+    const list = STATIC ? [] : videos.filter((u) => isFile(u) || embedURL(u));
     if (list.length) return stageHTML(w, i, list, meta, next);
     return `<article class="page project">
       <header class="project__head">
@@ -70,8 +70,28 @@ function embedURL(u) {
   if (/facebook\.com|fb\.watch/.test(u)) return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(u)}&show_text=false&autoplay=true`;
   return null;
 }
-const isVertical = (u) => /instagram\.com|facebook\.com\/reel/.test(u);
-const kind = (u) => (/youtu/.test(u) ? 'yt' : /vimeo/.test(u) ? 'vimeo' : 'other');
+const isFile = (u) => /^\/uploads\/|\.(mp4|webm|mov|m4v)(\?|$)/i.test(u);
+const isVertical = (u) => /instagram\.com/.test(u);
+const isIG = (u) => /instagram\.com/.test(u);
+const isFB = (u) => /facebook\.com|fb\.watch/.test(u);
+// Instagram and Facebook embeds always come wrapped in their own frame (name, likes, comments).
+// We draw the embed bigger than our screen and let the screen clip it, so only the picture shows.
+// Instagram's embed is laid out at a fixed 400px width (header 55px, a 480px-tall 9:16 clip centred
+// left of its 15px scrollbar) and then scaled to our screen height. Facebook's plugin puts a 16:9 clip
+// at the top of the frame and leaves white below it.
+const IG_W = 400, IG_HEAD = 55, IG_MEDIA = 480, IG_CX = 192.5;
+function fitEmbed(screen, frame, u) {
+  if (!frame || frame.tagName !== 'IFRAME') return;
+  const r = screen.getBoundingClientRect();
+  if (isIG(u)) {
+    const k = (r.height / IG_MEDIA) * 1.03; // 3% extra hides the clip's hairline edges
+    Object.assign(frame.style, { inset: 'auto', left: '50%', top: '50%', width: `${IG_W}px`, height: `${IG_HEAD + IG_MEDIA + 320}px`,
+      transformOrigin: '0 0', transform: `scale(${k}) translate(${-IG_CX}px, ${-(IG_HEAD + IG_MEDIA / 2)}px)` });
+  } else if (isFB(u)) {
+    Object.assign(frame.style, { inset: 'auto', left: '0', top: '0', width: `${r.width}px`, height: `${Math.ceil(r.width * 9 / 16) + 400}px`, transform: 'none' });
+  }
+}
+const kind = (u) => (isFile(u) ? 'file' : /youtu/.test(u) ? 'yt' : /vimeo/.test(u) ? 'vimeo' : 'other');
 
 function stageHTML(w, i, list, meta, next) {
   return `<article class="project project--stage">
@@ -90,7 +110,7 @@ function stageHTML(w, i, list, meta, next) {
         </div>
         <div class="stage__side">
           ${list.length > 1 ? `<div class="player__list">${list.map((u, vi) => `<button class="player__item ${vi ? '' : 'is-active'}" data-i="${vi}">${pad(vi + 1)}</button>`).join('')}</div>` : ''}
-          <a class="player__ext" href="${esc(list[0])}" target="_blank" rel="noopener">เปิดใน ${platform(list[0])} ↗</a>
+          <a class="player__ext" href="${esc(list[0])}" target="_blank" rel="noopener"${isFile(list[0]) ? ' hidden' : ''}>เปิดใน ${platform(list[0])} ↗</a>
           <button class="stage__fs" data-fullscreen>เต็มจอ ⤢</button>
           <button class="stage__more" data-more>รายละเอียด ↓</button>
         </div>
@@ -125,6 +145,7 @@ function mountStage(el, stage) {
     const k = kind(list[current]);
     if (k === 'yt') frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: play ? 'playVideo' : 'pauseVideo', args: [] }), '*');
     if (k === 'vimeo') frame.contentWindow.postMessage(JSON.stringify({ method: play ? 'play' : 'pause' }), '*');
+    if (k === 'file') (play ? frame.play() : frame.pause())?.catch?.(() => {});
   };
   const load = (n) => {
     current = n; paused = false;
@@ -134,8 +155,19 @@ function mountStage(el, stage) {
     shield.hidden = touch || kind(u) === 'other';
     requestAnimationFrame(() => fitShield());
     clearTimeout(startTimer);
-    screen.innerHTML = `<iframe src="${esc(embedURL(u))}" title="video ${n + 1}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
-    frame = screen.querySelector('iframe');
+    if (isFile(u)) {
+      // our own clip: just the video, no platform frame
+      screen.innerHTML = `<video src="${esc(u)}" title="video ${n + 1}" autoplay playsinline controls preload="auto"></video>`;
+      frame = screen.querySelector('video');
+      frame.addEventListener('loadedmetadata', () => { screen.classList.toggle('is-vertical', frame.videoHeight > frame.videoWidth); fitShield(); }, { once: true });
+      frame.play().catch(() => { frame.muted = true; frame.play().catch(() => {}); });
+    } else {
+      screen.innerHTML = `<iframe src="${esc(embedURL(u))}" title="video ${n + 1}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+      frame = screen.querySelector('iframe');
+      screen.classList.toggle('is-cropped', isIG(u) || isFB(u));
+      fitEmbed(screen, frame, u);
+    }
+    ext.hidden = isFile(u);
     ext.href = u; ext.textContent = `เปิดใน ${platform(u)} ↗`;
     stage.querySelectorAll('.player__item').forEach((b) => b.classList.toggle('is-active', +b.dataset.i === n));
     if (audio.enabled) { setSound(false); document.body.classList.remove('sound-on'); }
@@ -152,7 +184,10 @@ function mountStage(el, stage) {
     });
   };
   fitShield();
-  addEventListener('resize', fitShield);
+  const refit = () => { fitShield(); fitEmbed(screen, frame, list[current]); };
+  addEventListener('resize', refit);
+  const onFsRefit = () => requestAnimationFrame(refit);
+  document.addEventListener('fullscreenchange', onFsRefit);
   let clickTimer;
   shield.addEventListener('click', (e) => {
     if (e.detail > 1) { clearTimeout(clickTimer); return; }
@@ -213,7 +248,8 @@ function mountStage(el, stage) {
     clearTimeout(timer); clearTimeout(startTimer);
     document.removeEventListener('fullscreenchange', onFsChange);
     removeEventListener('keydown', onKey);
-    removeEventListener('resize', fitShield);
+    removeEventListener('resize', refit);
+    document.removeEventListener('fullscreenchange', onFsRefit);
     if (document.fullscreenElement) document.exitFullscreen?.();
     events.forEach((ev) => removeEventListener(ev, wake));
     document.body.classList.remove('ui-idle');

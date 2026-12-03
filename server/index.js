@@ -138,7 +138,7 @@ function applyFields(work, body, works) {
   work.description = str('description', 20000) ?? '';
   work.credits = str('credits', 1000) ?? '';
   if (body.videos !== undefined) {
-    work.videos = String(body.videos).split(/[\s,]+/).map((u) => u.trim()).filter((u) => /^https?:\/\/\S+$/.test(u)).slice(0, 40);
+    work.videos = String(body.videos).split(/[\s,]+/).map((u) => u.trim()).filter((u) => /^https?:\/\/\S+$/.test(u) || /^\/uploads\/[\w.-]+$/.test(u)).slice(0, 40);
   }
   work.videos ||= [];
   work.color = /^#[0-9a-f]{6}$/i.test(body.color || '') ? body.color : work.color || '#4a6b8a';
@@ -157,6 +157,14 @@ function applyFields(work, body, works) {
 // ---------- automatic covers from video links ----------
 // When a work has no cover but has a YouTube or Vimeo link, download the video's thumbnail as its cover.
 // (Instagram and Facebook need a login, so those works keep the generated cover until you upload one.)
+const isClip = (u) => /^\/uploads\/[\w.-]+\.(mp4|webm|mov|m4v)$/i.test(u);
+async function frameFromClip(url, out) {
+  if (!ffmpegBin) return false;
+  const name = path.basename(url), src = path.join(uploadsDir, name);
+  if (!fs.existsSync(src) && !(await ghstore.restoreUpload(uploadsDir, name))) return false;
+  return new Promise((resolve) => execFile(ffmpegBin, ['-y', '-loglevel', 'error', '-ss', '1', '-i', src, '-frames:v', '1', '-vf', "scale='min(1600,iw)':-2", '-q:v', '3', out],
+    { timeout: 60_000 }, (err) => resolve(!err && fs.existsSync(out))));
+}
 async function thumbnailFor(url) {
   const yt = url.match(/(?:youtu\.be\/|[?&]v=|youtube\.com\/(?:shorts|embed)\/)([\w-]{11})/);
   if (yt) {
@@ -182,10 +190,14 @@ async function fillCover(id) {
     const work = getWorks().find((w) => w.id === id);
     if (!work || work.cover || !work.videos?.length) return;
     for (const url of work.videos) {
-      const res = await thumbnailFor(url).catch(() => null);
-      if (!res) continue;
       const name = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}.jpg`;
-      fs.writeFileSync(path.join(uploadsDir, name), Buffer.from(await res.arrayBuffer()));
+      if (isClip(url)) {
+        if (!(await frameFromClip(url, path.join(uploadsDir, name)))) continue;
+      } else {
+        const res = await thumbnailFor(url).catch(() => null);
+        if (!res) continue;
+        fs.writeFileSync(path.join(uploadsDir, name), Buffer.from(await res.arrayBuffer()));
+      }
       const works = getWorks();
       const fresh = works.find((w) => w.id === id);
       if (fresh && !fresh.cover) { fresh.cover = { url: `/uploads/${name}`, type: 'image', name: 'thumbnail', auto: true }; writeJSON(files.works, works); }
@@ -281,6 +293,14 @@ app.get('/api/admin/export', requireAdmin, (_req, res) => {
 
 // admin: works
 app.get('/api/admin/works', requireAdmin, (_req, res) => res.json(getWorks()));
+
+// one clip for the video list: the file becomes /uploads/<name>, used like a YouTube link but plays clean
+const clipUpload = upload.single('clip');
+app.post('/api/admin/clip', requireAdmin, (req, res) => clipUpload(req, res, (err) => {
+  if (err || !req.file || !req.file.mimetype.startsWith('video/')) return res.status(400).json({ error: 'video_only' });
+  ghstore.saveUpload(uploadsDir, req.file.filename);
+  res.json({ url: `/uploads/${req.file.filename}` });
+}));
 
 app.post('/api/admin/works', requireAdmin, mediaFields, (req, res) => {
   const works = getWorks();

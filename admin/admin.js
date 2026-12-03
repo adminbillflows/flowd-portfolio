@@ -232,6 +232,23 @@ function upload(method, url, body) {
   });
 }
 
+// clips: each file is uploaded on its own and its address is added to the video list
+$('#clip-btn').addEventListener('click', () => $('#clip-input').click());
+$('#clip-input').addEventListener('change', async (e) => {
+  const form = $('#work-form') || document.querySelector('form [name=videos]').form;
+  for (const file of e.target.files) {
+    if (file.size > 95 * 1024 * 1024) { toast(`${file.name} ใหญ่เกิน 95MB ลองย่อไฟล์ก่อน`, true); continue; }
+    try {
+      const fd = new FormData(); fd.append('clip', file);
+      toast(`กำลังอัปโหลด ${file.name}…`);
+      const { url } = await upload('POST', '/api/admin/clip', fd);
+      form.videos.value = (form.videos.value.trim() ? form.videos.value.trim() + '\n' : '') + url;
+      toast(`เพิ่ม ${file.name} แล้ว กดบันทึกเพื่อใช้งาน`);
+    } catch (err) { toast('อัปโหลดไม่สำเร็จ: ' + err.message, true); }
+  }
+  e.target.value = '';
+});
+
 $('#delete-work').addEventListener('click', async () => {
   if (!state.editing || !confirm(`ลบ “${state.editing.title}” และไฟล์ทั้งหมดของผลงานนี้?`)) return;
   await api(`/api/admin/works/${state.editing.id}`, { method: 'DELETE' });
