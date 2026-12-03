@@ -46,19 +46,19 @@ export const contact = {
         <p class="ph__swipe">ปัดซ้ายเพื่อส่งข้อความ →</p>` },
       { cls: 'ph-contact ph-contact--form', html: formHTML(ctx) },
     ] });
-    return `<section class="page contact contact--fit">
+    return `<section class="page contact contact--fit contact--intro">
       <div class="contact__grid">
         <div class="contact__side">
           <p class="page__kicker">06 — Contact</p>
           <h1 class="contact__big"><span class="w"><span>Let's make</span></span> <span class="w"><span><em>something</em></span></span> <span class="w"><span><em>move.</em></span></span></h1>
-          <div class="contact__info" data-reveal>
+          <div class="contact__info">
             <a class="contact__mail" href="mailto:${esc(s.email)}">${esc(s.email)}</a>
             ${s.phone ? `<p><a href="tel:${esc(s.phone.replace(/\s/g, ''))}">${esc(s.phone)}</a></p>` : ''}
             ${s.address ? `<p>${esc(s.address)}</p>` : ''}
             <ul class="contact__socials">${(s.socials || []).map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)} ↗</a></li>`).join('')}</ul>
           </div>
         </div>
-        ${formHTML(ctx, 'data-reveal')}
+        ${formHTML(ctx)}
       </div>
     </section>`;
   },
@@ -66,6 +66,29 @@ export const contact = {
     const off = el.querySelector('[data-ph]') ? mountPanels(el) : null;
     gsap.from(el.querySelectorAll('.contact__big .w > span'), { yPercent: 110, duration: 1.3, stagger: 0.1, ease: 'expo.out', delay: 0.15 });
     const form = el.querySelector('form');
+    const page = el.querySelector('.contact--intro');
+    let introTimer = 0;
+    const settle = () => {
+      if (!page?.classList.contains('contact--intro')) return;
+      clearTimeout(introTimer);
+      ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((t) => window.removeEventListener(t, settle));
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { page.classList.remove('contact--intro'); return; }
+      // big heading shrinks into the left column, MOVE. drops to its own line, then the form rises in
+      const parts = page.querySelectorAll('.page__kicker, .contact__big .w, .contact__info');
+      const before = [...parts].map((n) => n.getBoundingClientRect());
+      page.classList.remove('contact--intro');
+      parts.forEach((n, i) => {
+        const a = before[i], b = n.getBoundingClientRect();
+        const k = a.height / Math.max(1, b.height); // one scale for both axes, so letters never stretch
+        gsap.fromTo(n, { x: a.left - b.left, y: a.top - b.top, scale: k, transformOrigin: '0 0' },
+          { x: 0, y: 0, scale: 1, duration: 1.25, ease: 'expo.inOut', delay: i * 0.03, clearProps: 'transform' });
+      });
+      gsap.fromTo(form, { autoAlpha: 0, y: 90 }, { autoAlpha: 1, y: 0, duration: 1.2, ease: 'expo.out', delay: 0.55, clearProps: 'transform,opacity,visibility' });
+    };
+    if (page) {
+      introTimer = setTimeout(settle, 1900);
+      ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((t) => window.addEventListener(t, settle, { passive: true }));
+    }
     const status = form.querySelector('.form__status');
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -80,6 +103,6 @@ export const contact = {
       else if (res?.status === 429) status.textContent = 'ส่งถี่เกินไป ลองใหม่อีกครั้งในอีกสักครู่';
       else status.textContent = 'ส่งไม่สำเร็จ ลองใหม่อีกครั้ง หรืออีเมลหาเราโดยตรงได้เลย';
     });
-    return off;
+    return () => { clearTimeout(introTimer); ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach((t) => window.removeEventListener(t, settle)); off?.(); };
   },
 };

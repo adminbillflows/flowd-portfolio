@@ -248,6 +248,11 @@ a:hover .arrow, button:hover .arrow { transform: translateX(.3em); }
 .contact--fit .contact__form textarea { height: clamp(70px, 13vh, 130px); min-height: 60px; }
 .contact--fit .btn { padding: 12px 24px; }
 .contact--fit .form__status { min-height: 1.2em; font-size: 13px; }
+/* intro: the old big heading across the page, form waiting below */
+.contact--intro .contact__side { grid-column: 1 / -1; }
+.contact--intro .contact__big { font-size: clamp(52px, 10vw, 170px); }
+.contact--intro .contact__big .w { display: inline-block; }
+.contact--intro .contact__form { position: absolute; visibility: hidden; opacity: 0; }
 @media (max-width: 900px) { .contact--fit { display: block; } .contact--fit .contact__grid { grid-template-columns: 1fr; } }
 
 /* ---------- transition ---------- */
