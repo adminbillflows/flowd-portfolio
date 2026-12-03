@@ -296,8 +296,10 @@ body.has-gl[data-view='home'] { cursor: grab; }
 .stage { position: relative; height: 100vh; height: 100svh; background: #000; overflow: hidden; }
 .stage__screen { position: absolute; top: 0; bottom: 0; left: 50%; transform: translateX(-50%); height: 100%; aspect-ratio: 16/9; max-width: 100%; }
 .stage__screen.is-vertical { aspect-ratio: 9/16; }
+.stage__screen.is-cropped { overflow: hidden; background: #000; }
 @media (max-aspect-ratio: 16/9) { .stage__screen:not(.is-vertical) { top: 50%; bottom: auto; left: 0; right: 0; width: 100%; height: auto; transform: translateY(-50%); } }
 .stage__screen iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; animation: stageIn .8s ease both; }
+.stage__screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; animation: stageIn .8s ease both; }
 @keyframes stageIn { from { opacity: 0 } to { opacity: 1 } }
 .stage__poster { position: absolute; inset: 0; cursor: pointer; }
 .stage__poster img, .stage__poster video { width: 100%; height: 100%; object-fit: cover; }

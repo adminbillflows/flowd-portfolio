@@ -7,6 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stillsFor } from './stills.js';
+import * as ghstore from './ghstore.js';
+import { execFile } from 'node:child_process';
+
+let ffmpegBin = null;
+try { ffmpegBin = (await import('ffmpeg-static')).default; } catch { /* optional */ }
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 loadEnv(path.join(root, '.env'));
@@ -27,16 +32,28 @@ const files = {
   settings: path.join(dataDir, 'settings.json'),
   messages: path.join(dataDir, 'messages.json'),
 };
+// what is worth keeping: stills and automatic covers are rebuilt from the video links on boot
+const portable = (works) => works.map(({ stills, stillsKey, ...w }) => (w.cover?.auto ? { ...w, cover: null } : w));
 const seed = JSON.parse(fs.readFileSync(path.join(root, 'server', 'seed.json'), 'utf8'));
+// the latest back-office saves on GitHub win over the seed (the free host wipes ./data on restart)
+if (ghstore.enabled) {
+  const [savedWorks, savedSettings] = await Promise.all([ghstore.load('works'), ghstore.load('settings')]);
+  if (Array.isArray(savedWorks)) writeJSON(files.works, savedWorks, false);
+  if (savedSettings && typeof savedSettings === 'object') writeJSON(files.settings, savedSettings, false);
+  console.log(`ghstore: on${savedWorks ? `, loaded ${savedWorks.length} works` : ', nothing saved yet'}`);
+}
 if (!fs.existsSync(files.works)) writeJSON(files.works, seed.works);
 if (!fs.existsSync(files.settings)) writeJSON(files.settings, seed.settings);
 if (!fs.existsSync(files.messages)) writeJSON(files.messages, []);
 
 function readJSON(file) { return JSON.parse(fs.readFileSync(file, 'utf8')); }
-function writeJSON(file, value) {
+function writeJSON(file, value, persist = true) {
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
   fs.renameSync(tmp, file);
+  if (!persist) return;
+  if (file === files.works) ghstore.saveJSON('works', portable(value));
+  else if (file === files.settings) ghstore.saveJSON('settings', value);
 }
 const getWorks = () => readJSON(files.works).sort((a, b) => a.order - b.order);
 
@@ -69,7 +86,34 @@ const upload = multer({
   limits: { fileSize: 300 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => cb(null, /^(image|video)\//.test(file.mimetype)),
 });
-const mediaFields = upload.fields([{ name: 'cover', maxCount: 1 }, { name: 'gallery', maxCount: 60 }]);
+const mediaUpload = upload.fields([{ name: 'cover', maxCount: 1 }, { name: 'gallery', maxCount: 60 }]);
+// big photos are scaled to 2000px wide and re-saved, so they load fast and the free storage lasts
+const MAX_W = 2000;
+function shrinkImage(f) {
+  if (!ffmpegBin || !/^image\/(jpeg|png|webp)$/.test(f.mimetype) || f.size < 400 * 1024) return Promise.resolve();
+  const src = path.join(uploadsDir, f.filename);
+  const isPng = f.mimetype === 'image/png';
+  const name = f.filename.replace(/\.[^.]*$/, '') + (isPng ? '.png' : '.jpg');
+  const out = path.join(uploadsDir, `.${name}.tmp${isPng ? '.png' : '.jpg'}`);
+  const args = ['-y', '-loglevel', 'error', '-i', src, '-vf', `scale='min(${MAX_W},iw)':-2`, ...(isPng ? [] : ['-q:v', '3']), '-frames:v', '1', out];
+  return new Promise((resolve) => execFile(ffmpegBin, args, { timeout: 60_000 }, (err) => {
+    try {
+      if (!err && fs.statSync(out).size < f.size) {
+        fs.renameSync(out, path.join(uploadsDir, name));
+        if (name !== f.filename) fs.rmSync(src, { force: true });
+        f.filename = name; f.mimetype = isPng ? 'image/png' : 'image/jpeg';
+      } else fs.rmSync(out, { force: true });
+    } catch { /* keep the original */ }
+    resolve();
+  }));
+}
+const mediaFields = (req, res, next) => mediaUpload(req, res, async (err) => {
+  if (err) return next(err);
+  const all = Object.values(req.files || {}).flat();
+  for (const f of all) await shrinkImage(f);
+  all.forEach((f) => ghstore.saveUpload(uploadsDir, f.filename));
+  next();
+});
 const toMedia = (f) => ({ url: `/uploads/${f.filename}`, type: f.mimetype.startsWith('video') ? 'video' : 'image', name: f.originalname });
 function removeUpload(media) {
   if (!media?.url?.startsWith('/uploads/')) return;
@@ -94,7 +138,7 @@ function applyFields(work, body, works) {
   work.description = str('description', 20000) ?? '';
   work.credits = str('credits', 1000) ?? '';
   if (body.videos !== undefined) {
-    work.videos = String(body.videos).split(/[\s,]+/).map((u) => u.trim()).filter((u) => /^https?:\/\/\S+$/.test(u)).slice(0, 40);
+    work.videos = String(body.videos).split(/[\s,]+/).map((u) => u.trim()).filter((u) => /^https?:\/\/\S+$/.test(u) || /^\/uploads\/[\w.-]+$/.test(u)).slice(0, 40);
   }
   work.videos ||= [];
   work.color = /^#[0-9a-f]{6}$/i.test(body.color || '') ? body.color : work.color || '#4a6b8a';
@@ -113,6 +157,14 @@ function applyFields(work, body, works) {
 // ---------- automatic covers from video links ----------
 // When a work has no cover but has a YouTube or Vimeo link, download the video's thumbnail as its cover.
 // (Instagram and Facebook need a login, so those works keep the generated cover until you upload one.)
+const isClip = (u) => /^\/uploads\/[\w.-]+\.(mp4|webm|mov|m4v)$/i.test(u);
+async function frameFromClip(url, out) {
+  if (!ffmpegBin) return false;
+  const name = path.basename(url), src = path.join(uploadsDir, name);
+  if (!fs.existsSync(src) && !(await ghstore.restoreUpload(uploadsDir, name))) return false;
+  return new Promise((resolve) => execFile(ffmpegBin, ['-y', '-loglevel', 'error', '-ss', '1', '-i', src, '-frames:v', '1', '-vf', "scale='min(1600,iw)':-2", '-q:v', '3', out],
+    { timeout: 60_000 }, (err) => resolve(!err && fs.existsSync(out))));
+}
 async function thumbnailFor(url) {
   const yt = url.match(/(?:youtu\.be\/|[?&]v=|youtube\.com\/(?:shorts|embed)\/)([\w-]{11})/);
   if (yt) {
@@ -138,10 +190,14 @@ async function fillCover(id) {
     const work = getWorks().find((w) => w.id === id);
     if (!work || work.cover || !work.videos?.length) return;
     for (const url of work.videos) {
-      const res = await thumbnailFor(url).catch(() => null);
-      if (!res) continue;
       const name = `${Date.now().toString(36)}-${crypto.randomBytes(5).toString('hex')}.jpg`;
-      fs.writeFileSync(path.join(uploadsDir, name), Buffer.from(await res.arrayBuffer()));
+      if (isClip(url)) {
+        if (!(await frameFromClip(url, path.join(uploadsDir, name)))) continue;
+      } else {
+        const res = await thumbnailFor(url).catch(() => null);
+        if (!res) continue;
+        fs.writeFileSync(path.join(uploadsDir, name), Buffer.from(await res.arrayBuffer()));
+      }
       const works = getWorks();
       const fresh = works.find((w) => w.id === id);
       if (fresh && !fresh.cover) { fresh.cover = { url: `/uploads/${name}`, type: 'image', name: 'thumbnail', auto: true }; writeJSON(files.works, works); }
@@ -175,6 +231,10 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1); // behind Render/other proxies: real client IP for login rate limit
 app.use(express.json({ limit: '1mb' }));
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d' }));
+app.get('/uploads/:name', async (req, res, next) => { // an upload the host forgot: fetch it back from GitHub
+  if (await ghstore.restoreUpload(uploadsDir, req.params.name)) return res.sendFile(path.join(uploadsDir, req.params.name), { maxAge: '7d' });
+  next();
+});
 
 // public API
 app.get('/api/works', (_req, res) => res.json(getWorks().filter((w) => w.published).map((w) => {
@@ -233,6 +293,14 @@ app.get('/api/admin/export', requireAdmin, (_req, res) => {
 
 // admin: works
 app.get('/api/admin/works', requireAdmin, (_req, res) => res.json(getWorks()));
+
+// one clip for the video list: the file becomes /uploads/<name>, used like a YouTube link but plays clean
+const clipUpload = upload.single('clip');
+app.post('/api/admin/clip', requireAdmin, (req, res) => clipUpload(req, res, (err) => {
+  if (err || !req.file || !req.file.mimetype.startsWith('video/')) return res.status(400).json({ error: 'video_only' });
+  ghstore.saveUpload(uploadsDir, req.file.filename);
+  res.json({ url: `/uploads/${req.file.filename}` });
+}));
 
 app.post('/api/admin/works', requireAdmin, mediaFields, (req, res) => {
   const works = getWorks();

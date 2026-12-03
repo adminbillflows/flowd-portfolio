@@ -107,8 +107,13 @@
           <label>หน้าที่ของเรา<input name="role" placeholder="Art direction, 3D"></label>
         </div>
         <label>เครดิตทีม (ใครทำส่วนไหน)<input name="credits" placeholder="บัง — แมคคานิค · เป๊าะ — อาร์ต"></label>
-        <label>ลิงก์วิดีโอ (บรรทัดละลิงก์: YouTube, Vimeo, Instagram, Facebook)<textarea name="videos" rows="3" placeholder="https://vimeo.com/123456"></textarea>
-          <small class="note">ถ้ายังไม่มีภาพปก ระบบจะดึงภาพปกจากลิงก์ YouTube หรือ Vimeo ให้อัตโนมัติ</small></label>
+        <label>ลิงก์วิดีโอ (บรรทัดละลิงก์: YouTube, Vimeo, Instagram, Facebook หรือคลิปที่อัปโหลด)<textarea name="videos" rows="3" placeholder="https://vimeo.com/123456"></textarea>
+          <small class="note">ถ้ายังไม่มีภาพปก ระบบจะดึงภาพปกจาก YouTube, Vimeo หรือคลิปที่อัปโหลดให้อัตโนมัติ</small></label>
+        <div class="clip-up">
+          <button type="button" class="hud__link" id="clip-btn">＋ อัปโหลดคลิป MP4</button>
+          <small class="note">เล่นเป็นวิดีโอล้วน ไม่มีกรอบ IG/FB · ไม่ควรเกิน 50MB ต่อไฟล์</small>
+          <input type="file" id="clip-input" accept="video/mp4,video/webm,video/quicktime" multiple hidden>
+        </div>
         <label>รายละเอียด<textarea name="description" rows="5"></textarea></label>
         <div class="row3">
           <label>สีประจำงาน<input type="color" name="color" value="#4a6b8a"></label>
