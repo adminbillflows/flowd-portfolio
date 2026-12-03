@@ -1,0 +1,19 @@
+{
+  "siteName": "FlowD",
+  "tagline": "Keep the flow. Make the magic.",
+  "about": "FlowD คือทีมงานฝ่ายศิลป์ พร็อพ และเอฟเฟกต์กลไก (Mechanical SFX) สำหรับงานโฆษณา มิวสิกวิดีโอ คอนเทนต์ออนไลน์ และอีเวนต์\n\nเราทำงานเบื้องหลังให้ภาพในกองถ่ายเกิดขึ้นได้จริง ตั้งแต่ออกแบบและสร้างพร็อพ ไปจนถึงกลไกที่ทำให้สิ่งของขยับ ไหล และระเบิดได้ตรงจังหวะกล้อง",
+  "services": [
+    "Art Department",
+    "Props",
+    "Mechanical SFX",
+    "Events"
+  ],
+  "email": "ttttv.works@gmail.com",
+  "phone": "",
+  "address": "Bangkok, Thailand",
+  "socials": [],
+  "menu": {
+    "/event": "MECHANIC & SFX",
+    "/work": "BEHIND"
+  }
+}
