@@ -215,7 +215,7 @@ async function fillStills(id) {
   if (!work) return;
   const key = 'v2:' + JSON.stringify(work.videos || []);
   if (work.stillsKey === key && work.stills?.length) return;
-  const stills = await stillsFor(work, uploadsDir).catch(() => []);
+  const stills = await stillsFor(work, uploadsDir, (name) => ghstore.restoreUpload(uploadsDir, name)).catch(() => []);
   const works = getWorks();
   const fresh = works.find((w) => w.id === id);
   if (!fresh) return;
