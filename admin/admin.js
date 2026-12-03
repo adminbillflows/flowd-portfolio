@@ -1,7 +1,12 @@
 import logoUrl from '../src/assets/logo.png';
 // FlowD back office (vanilla JS). Talks to /api/admin/* on the same server.
-// No login: the page lives at /studio-<key>/ and sends that key with every admin request.
-const KEY = (location.pathname.split('/')[1] || '').replace(/^studio-/, '');
+// The page lives at the secret link /studio-<key>/. If the host also sets ADMIN_PASSWORD, the page asks for it once
+// and this device remembers it; otherwise the link's key signs in by itself.
+const STORE = 'flowd-admin-pass';
+const remember = { get() { try { return localStorage.getItem(STORE) || ''; } catch { return ''; } },
+  set(v) { try { v ? localStorage.setItem(STORE, v) : localStorage.removeItem(STORE); } catch { /* private mode: stay signed in for this visit only */ } } };
+const LINK_KEY = (location.pathname.split('/')[1] || '').replace(/^studio-/, '');
+let KEY = LINK_KEY;
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +29,11 @@ function toast(msg, bad = false) {
 }
 
 // ---------- access ----------
-function showDenied() { $('#denied').hidden = false; $('#shell').hidden = true; }
+function showDenied(msg = '') {
+  $('#denied').hidden = false; $('#shell').hidden = true;
+  $('#login-msg').textContent = msg;
+  $('#login-key').focus();
+}
 async function showApp() { $('#denied').hidden = true; $('#shell').hidden = false; await loadWorks(); loadMessages(); }
 
 // backup: the free host forgets edits when it restarts, so keep a copy (same shape as server/seed.json)
@@ -290,7 +299,35 @@ async function loadMessages() {
 
 function randomColor() { return '#' + [0, 0, 0].map(() => Math.floor(40 + Math.random() * 140).toString(16).padStart(2, '0')).join(''); }
 
-// boot
-fetch('/api/admin/me', { headers: { 'x-admin-key': KEY } }).then((r) => (r.ok ? showApp() : showDenied())).catch(showDenied);
+// sign in / out
+async function signIn(key) {
+  if (!key) return 'none';
+  const r = await fetch('/api/admin/me', { headers: { 'x-admin-key': key } });
+  return r.ok ? 'ok' : r.status === 429 ? 'locked' : 'wrong';
+}
+$('#login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = $('#login-key').value.trim();
+  const btn = e.submitter; if (btn) btn.disabled = true;
+  try {
+    const got = await signIn(key);
+    if (got === 'ok') { KEY = key; remember.set(key); $('#login-key').value = ''; showApp(); }
+    else showDenied(got === 'locked' ? 'ลองผิดหลายครั้งเกินไป รอ 1 นาทีแล้วลองใหม่' : 'รหัสผ่านไม่ถูกต้อง');
+  } catch { showDenied('เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'); }
+  finally { if (btn) btn.disabled = false; }
+});
+$('#logout').addEventListener('click', () => { remember.set(''); KEY = ''; showDenied(); });
+
+// boot: the link alone (no password set on the host), then the password this device remembers, else ask
+(async () => {
+  const saved = remember.get();
+  for (const key of [LINK_KEY, saved]) {
+    const got = await signIn(key);
+    if (got === 'ok') { KEY = key; $('#logout').hidden = key === LINK_KEY; return showApp(); }
+    if (got === 'locked') return showDenied('ลองผิดหลายครั้งเกินไป รอ 1 นาทีแล้วลองใหม่');
+  }
+  if (saved) remember.set('');
+  showDenied();
+})().catch(() => showDenied());
 
 document.querySelectorAll('[data-logo]').forEach((el) => (el.src = logoUrl));

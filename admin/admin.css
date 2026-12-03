@@ -59,6 +59,10 @@ a { color: inherit; text-decoration: none; }
 .denied__logo { width: min(260px, 60vw); height: auto; }
 .denied__title { font-family: var(--font-display); font-weight: 400; text-transform: uppercase; font-size: clamp(56px, 12vw, 140px); line-height: .9; margin: 10px 0 0; }
 .denied p { margin: 0 0 8px; color: var(--muted); }
+.login { display: flex; gap: 10px; width: min(420px, 100%); margin-top: 8px; }
+.login input { flex: 1; min-width: 0; height: 48px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--field); }
+.login input:focus { outline: none; border-color: var(--accent); }
+.login__msg { min-height: 1.4em; color: var(--accent) !important; }
 
 /* ---------- HUD ---------- */
 .hud {

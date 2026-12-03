@@ -14,11 +14,15 @@
 <body>
   <div class="grain" aria-hidden="true"></div>
 
-  <!-- wrong link -->
+  <!-- sign in -->
   <section class="denied" id="denied" hidden>
     <img class="denied__logo" data-logo alt="FlowD">
-    <h1 class="denied__title">Wrong link</h1>
-    <p>ลิงก์หลังบ้านไม่ถูกต้อง ตรวจตัวอักษรในลิงก์อีกครั้ง</p>
+    <h1 class="denied__title">Studio</h1>
+    <form class="login" id="login">
+      <input type="password" id="login-key" placeholder="รหัสผ่านหลังบ้าน" autocomplete="current-password" required>
+      <button class="btn btn--primary" type="submit">เข้าสู่ระบบ</button>
+    </form>
+    <p class="login__msg" id="login-msg"></p>
     <a class="pill" href="/">กลับหน้าเว็บ</a>
   </section>
 
@@ -34,6 +38,7 @@
       <div class="hud__right">
         <button class="hud__link" id="export" title="ดาวน์โหลดข้อมูลทั้งหมดเป็นไฟล์ seed.json">Backup ↓</button>
         <a class="hud__link" href="/" target="_blank">View site ↗</a>
+        <button class="hud__link" id="logout" title="ออกจากระบบบนเครื่องนี้">Log out</button>
       </div>
     </header>
 
