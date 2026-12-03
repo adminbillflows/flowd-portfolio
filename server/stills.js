@@ -304,19 +304,38 @@ async function vimeoStills(id, dir, seen) {
   return names;
 }
 
+// ---------- MP4 clips uploaded in the back office ----------
+// Same shot detection and scoring as Vimeo, straight from the file on disk.
+// `restore(name)` brings the clip back from storage when the host forgot it.
+async function clipStills(name, dir, seen, restore) {
+  const id = name.replace(/\.[^.]+$/, '');
+  const cached = readCache(dir, 'clip', id);
+  if (cached) { for (const n of cached) { const s = await signature(path.join(dir, n)).catch(() => null); if (s) seen.push(s); } return cached; }
+  if (!ffmpeg) throw new Error('ffmpeg-static missing');
+  const src = path.join(dir, name);
+  if (!fs.existsSync(src) && !(restore && await restore(name))) throw new Error('clip file missing');
+  const files = await framesFromFile(src, PER_VIDEO, path.join(dir, `still-clip-${id}`), seen);
+  const names = files.map((f) => path.basename(f));
+  if (names.length) writeCache(dir, 'clip', id, names);
+  return names;
+}
+
 /** Returns [{ url, video }] for one work, making any missing frames. */
-export async function stillsFor(work, uploadsDir) {
+export async function stillsFor(work, uploadsDir, restore) {
   const vids = (work.videos || [])
     .map((u, video) => {
       const yt = u.match(/(?:youtu\.be\/|[?&]v=|youtube\.com\/(?:shorts|embed)\/)([\w-]{11})/);
       const vm = u.match(/vimeo\.com\/(?:video\/)?(\d+)/);
-      return yt ? { kind: 'yt', id: yt[1], video } : vm ? { kind: 'vm', id: vm[1], video } : null;
+      const clip = u.match(/^\/uploads\/([\w.-]+\.(?:mp4|webm|mov|m4v))$/i);
+      return yt ? { kind: 'yt', id: yt[1], video } : vm ? { kind: 'vm', id: vm[1], video } : clip ? { kind: 'clip', id: clip[1], video } : null;
     })
     .filter(Boolean);
   const seen = [];
   const perVideo = [];
   for (const v of vids) {
-    const names = await (v.kind === 'yt' ? youtubeStills(v.id, uploadsDir, seen) : vimeoStills(v.id, uploadsDir, seen))
+    const make = { yt: () => youtubeStills(v.id, uploadsDir, seen), vm: () => vimeoStills(v.id, uploadsDir, seen),
+      clip: () => clipStills(v.id, uploadsDir, seen, restore) }[v.kind];
+    const names = await make()
       .catch((e) => { console.warn(`stills: ${v.kind} ${v.id} failed: ${e.message}`); return []; });
     perVideo.push(names.map((n) => ({ url: `/uploads/${n}`, video: v.video })));
   }
