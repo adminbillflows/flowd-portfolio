@@ -18,10 +18,13 @@ loadEnv(path.join(root, '.env'));
 
 const isProd = process.argv.includes('--prod') || process.env.NODE_ENV === 'production';
 const PORT = Number(process.env.PORT) || 3000;
-// The back office lives at /<ADMIN_PATH>/ and the same key unlocks /api/admin/*.
-// Set ADMIN_KEY on the host to change the link (this repo is public, so the fallback below is visible on GitHub).
+// The back office lives at /<ADMIN_PATH>/. Set ADMIN_KEY on the host to change the link
+// (this repo is public, so the fallback below is visible on GitHub).
+// With ADMIN_PASSWORD set, the page also asks for that password and only the password unlocks /api/admin/*;
+// without it, the link's key unlocks the API (the page signs in by itself).
 const ADMIN_KEY = (process.env.ADMIN_KEY || 'x8m3q7tk2p').replace(/[^a-z0-9-]/gi, '');
 const ADMIN_PATH = `studio-${ADMIN_KEY}`;
+const ADMIN_SECRET = process.env.ADMIN_PASSWORD || ADMIN_KEY;
 const dataDir = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.join(root, 'data');
 const uploadsDir = path.join(dataDir, 'uploads');
 fs.mkdirSync(uploadsDir, { recursive: true });
@@ -58,13 +61,13 @@ function writeJSON(file, value, persist = true) {
 const getWorks = () => readJSON(files.works).sort((a, b) => a.order - b.order);
 
 // ---------- auth ----------
-const failures = new Map(); // ip -> { count, until }: slows down guessing the key
+const failures = new Map(); // ip -> { count, until }: slows down guessing the key or password
 function requireAdmin(req, res, next) {
   const ip = req.ip;
   const f = failures.get(ip);
   if (f && f.until > Date.now()) return res.status(429).json({ error: 'too_many_attempts' });
   const a = crypto.createHash('sha256').update(String(req.get('x-admin-key') || '')).digest();
-  const b = crypto.createHash('sha256').update(ADMIN_KEY).digest();
+  const b = crypto.createHash('sha256').update(ADMIN_SECRET).digest();
   if (!crypto.timingSafeEqual(a, b)) {
     const count = (f?.count || 0) + 1;
     failures.set(ip, { count, until: count >= 10 ? Date.now() + 60_000 : 0 });
