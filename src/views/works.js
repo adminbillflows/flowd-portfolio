@@ -1,5 +1,5 @@
 import gsap from 'gsap';
-import { esc, pad } from '../util.js';
+import { esc, pad, menuName } from '../util.js';
 import { coverHTML } from '../media.js';
 import { blip } from '../audio.js';
 import { isPhone, panelsHTML, mountPanels } from '../phone.js';
@@ -11,7 +11,7 @@ const PER_PAGE = 4;
 function phoneHTML(ctx) {
   const pages = [];
   for (let i = 0; i < ctx.works.length; i += PER_PAGE) pages.push(ctx.works.slice(i, i + PER_PAGE).map((w, k) => [w, i + k]));
-  return panelsHTML({ view: 'works', kicker: `03 — Works · ${pad(ctx.works.length)}`, panels: pages.map((list) => ({ cls: 'ph-works', html: list.map(([w, i]) => `
+  return panelsHTML({ view: 'works', kicker: `03 — ${esc(menuName(ctx, '/work', 'Works'))} · ${pad(ctx.works.length)}`, panels: pages.map((list) => ({ cls: 'ph-works', html: list.map(([w, i]) => `
     <a class="ph-work" href="/work/${encodeURIComponent(w.slug)}?play" data-link>
       <span class="ph-work__thumb">${coverHTML(w, i)}</span>
       <span class="ph-work__num">${pad(i + 1)}</span>
@@ -23,9 +23,9 @@ function phoneHTML(ctx) {
 
 export const works = {
   mode: 'works',
-  title: () => 'Works',
+  title: (ctx) => menuName(ctx, '/work', 'Works'),
   render(ctx) {
-    if (!listMode()) return driftHTML();
+    if (!listMode()) return driftHTML(ctx);
     if (isPhone()) return phoneHTML(ctx);
     const cats = [...new Set(ctx.works.map((w) => w.category))];
     const active = import.meta.env.VITE_STATIC === '1' ? 'all' : new URLSearchParams(location.search).get('c') || 'all';
@@ -33,7 +33,7 @@ export const works = {
     return `<section class="page works">
       <header class="page__head">
         <p class="page__kicker">03 — Index</p>
-        <h1 class="page__title">Works <sup>${pad(ctx.works.length)}</sup></h1>
+        <h1 class="page__title">${esc(menuName(ctx, '/work', 'Works'))} <sup>${pad(ctx.works.length)}</sup></h1>
       </header>
       <div class="filters" role="tablist">
         ${['all', ...cats].map((c) => `<button class="filter ${c === active ? 'is-active' : ''}" data-cat="${esc(c)}" role="tab" aria-selected="${c === active}">

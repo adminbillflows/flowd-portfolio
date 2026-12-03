@@ -556,9 +556,13 @@
       "Mechanical SFX",
       "Events"
     ],
-    "email": "hello@flowd.example",
+    "email": "ttttv.works@gmail.com",
     "phone": "",
     "address": "Bangkok, Thailand",
-    "socials": []
+    "socials": [],
+    "menu": {
+      "/event": "MECHANIC & SFX",
+      "/work": "BEHIND"
+    }
   }
 }

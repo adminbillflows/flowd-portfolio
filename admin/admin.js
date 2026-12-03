@@ -245,12 +245,15 @@ async function loadSettings() {
   for (const k of ['siteName', 'tagline', 'about', 'email', 'phone', 'address']) sform[k].value = s[k] || '';
   sform.services.value = (s.services || []).join('\n');
   sform.socials.value = (s.socials || []).map((x) => `${x.label} | ${x.url}`).join('\n');
+  menuInputs().forEach((i) => { i.value = s.menu?.[i.name.slice(5)] || ''; });
 }
+const menuInputs = () => [...sform.querySelectorAll('input[name^="menu:"]')];
 sform.addEventListener('submit', async (e) => {
   e.preventDefault();
   const body = Object.fromEntries(['siteName', 'tagline', 'about', 'email', 'phone', 'address'].map((k) => [k, sform[k].value]));
   body.services = sform.services.value.split('\n').map((s) => s.trim()).filter(Boolean);
   body.socials = sform.socials.value.split('\n').map((l) => l.split('|').map((s) => s.trim())).filter((p) => p[0] && p[1]).map(([label, url]) => ({ label, url }));
+  body.menu = Object.fromEntries(menuInputs().map((i) => [i.name.slice(5), i.value.trim()]));
   await api('/api/admin/settings', json('PUT', body));
   $('#settings-saved').textContent = 'บันทึกแล้ว';
   setTimeout(() => ($('#settings-saved').textContent = ''), 2000);

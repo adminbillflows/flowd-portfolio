@@ -61,7 +61,7 @@ function render(path, { first = false } = {}) {
   app.innerHTML = view.render(ctx, params);
   app.dataset.view = view.mode;
   document.body.dataset.view = view.mode;
-  document.title = path === '/' ? ctx.settings.siteName : `${view.title(ctx, params)} — ${ctx.settings.siteName}`;
+  document.title = path === '/' ? ctx.settings.siteName : `${pageTitle(view, params, path.replace(/\/+$/, ''))} — ${ctx.settings.siteName}`;
   document.querySelectorAll('.menu a').forEach((a) => a.classList.toggle('is-current', a.getAttribute('href') === '/' ? path === '/' : path.startsWith(a.getAttribute('href'))));
   ctx.world?.setMode(view.mode, { instant: first });
   syncPager(path);
@@ -82,7 +82,7 @@ async function navigate(url, { push = true, dir = 1 } = {}) {
   const { view, params } = match(next.pathname);
   const panel = document.querySelector('.transition');
   const label = panel.querySelector('.transition__label');
-  label.textContent = view.title(ctx, params);
+  label.textContent = pageTitle(view, params, next.pathname.replace(/\/+$/, '') || '/');
   blip(440, 0.05);
   if (reduced) {
     await gsap.to(app, { opacity: 0, duration: 0.2 });
@@ -125,11 +125,14 @@ addEventListener('popstate', () => navigate(STATIC ? currentPath() : location.hr
 
 // ---------- phones: fixed pages, swipe up/down to move between them ----------
 const ORDER = [['/', 'Home'], ['/event', 'Event'], ['/work', 'Works'], ['/gallery', 'Gallery'], ['/about', 'About'], ['/contact', 'Contact']];
+/** Menu names can be changed in the back office (settings.menu, keyed by path). */
+const menuLabel = (path) => ctx.settings.menu?.[path]?.trim() || ORDER.find(([p]) => p === path)?.[1];
+const pageTitle = (view, params, path) => (ORDER.some(([p]) => p === path) && menuLabel(path)) || view.title(ctx, params);
 const pageIndex = (path) => ORDER.findIndex(([p]) => p === (path.replace(/\/+$/, '') || '/'));
 const pager = document.createElement('nav');
 pager.className = 'pager';
 pager.setAttribute('aria-label', 'หน้า');
-pager.innerHTML = `<div class="pager__dots">${ORDER.map(([p, t]) => `<a href="${p}" data-link aria-label="${t}"></a>`).join('')}</div>
+pager.innerHTML = `<div class="pager__dots">${ORDER.map(([p, t]) => `<a href="${p}" data-link aria-label="${esc(t)}"></a>`).join('')}</div>
   <p class="pager__next"><span class="pager__arrow">↑</span><span class="pager__label"></span></p>`;
 document.body.appendChild(pager);
 function syncPager(path) {
@@ -139,7 +142,7 @@ function syncPager(path) {
   pager.querySelectorAll('.pager__dots a').forEach((a, j) => a.classList.toggle('is-current', j === i));
   const last = i === ORDER.length - 1;
   pager.querySelector('.pager__arrow').textContent = last ? '↓' : '↑';
-  pager.querySelector('.pager__label').textContent = i < 0 ? '' : last ? ORDER[i - 1][1] : ORDER[i + 1][1];
+  pager.querySelector('.pager__label').textContent = i < 0 ? '' : menuLabel(last ? ORDER[i - 1][0] : ORDER[i + 1][0]);
 }
 phoneMQ.addEventListener?.('change', () => syncPager(currentPath()));
 /** Would this swipe scroll something inside the page instead (a long text, the form)? */
@@ -245,6 +248,8 @@ function applySettings() {
   document.querySelectorAll('[data-tagline]').forEach((el) => (el.textContent = s.tagline));
   const mail = document.querySelector('[data-email]');
   mail.textContent = s.email; mail.href = `mailto:${s.email}`;
+  document.querySelectorAll('.menu__list a').forEach((a) => { a.querySelector('.txt').textContent = menuLabel(a.getAttribute('href')); });
+  pager.querySelectorAll('.pager__dots a').forEach((a) => a.setAttribute('aria-label', menuLabel(a.getAttribute('href'))));
   document.querySelector('[data-socials]').innerHTML = (s.socials || []).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>`).join('');
 }
 

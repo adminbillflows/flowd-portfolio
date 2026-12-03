@@ -264,6 +264,11 @@ app.put('/api/admin/settings', requireAdmin, (req, res) => {
   for (const k of ['siteName', 'tagline', 'about', 'email', 'phone', 'address']) {
     if (req.body[k] !== undefined) next[k] = String(req.body[k]).slice(0, 5000);
   }
+  if (req.body.menu && typeof req.body.menu === 'object') {
+    const MENU_PATHS = ['/', '/event', '/work', '/gallery', '/about', '/contact'];
+    next.menu = Object.fromEntries(MENU_PATHS.filter((p) => typeof req.body.menu[p] === 'string' && req.body.menu[p].trim())
+      .map((p) => [p, req.body.menu[p].trim().slice(0, 40)]));
+  }
   if (Array.isArray(req.body.services)) next.services = req.body.services.map(String).filter(Boolean).slice(0, 30);
   if (Array.isArray(req.body.socials)) next.socials = req.body.socials
     .filter((s) => s && s.label && s.url).map((s) => ({ label: String(s.label).slice(0, 40), url: String(s.url).slice(0, 300) })).slice(0, 12);
