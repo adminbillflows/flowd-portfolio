@@ -164,11 +164,15 @@
     "color": "#d9480f",
     "featured": true,
     "published": true,
-    "cover": null,
+    "cover": {
+      "url": "/uploads/mx7cbwaq-341736e86c.jpg",
+      "type": "image",
+      "name": "bibigo-cover.jpg"
+    },
     "gallery": [],
     "order": 6,
     "createdAt": "2026-11-13T18:02:04.637Z",
-    "updatedAt": "2026-11-13T18:02:04.637Z"
+    "updatedAt": "2026-12-03T09:16:41.195Z"
   },
   {
     "id": "w08",
