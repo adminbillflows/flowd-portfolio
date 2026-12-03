@@ -126,6 +126,10 @@ a { color: inherit; text-decoration: none; }
 .form input:focus, .form textarea:focus { outline: none; border-color: var(--accent); }
 .form textarea { resize: vertical; line-height: 1.6; }
 .form input[type=color] { width: 100%; height: 46px; border: 1px solid var(--line); border-radius: 12px; padding: 4px; background: var(--field); cursor: pointer; }
+.menu-names { border: 1px solid var(--line, #2a2724); border-radius: 10px; padding: 12px 16px 16px; margin: 0; }
+.menu-names legend { padding: 0 6px; }
+.menu-names__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 16px; }
+@media (max-width: 720px) { .menu-names__grid { grid-template-columns: 1fr 1fr; } }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row3 { display: grid; grid-template-columns: 110px repeat(3, auto); gap: 10px 18px; align-items: end; justify-content: start; }
 .form label.check { display: flex; align-items: center; gap: 10px; color: var(--fg); font-size: 14px; letter-spacing: 0; height: 46px; cursor: pointer; }

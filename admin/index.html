@@ -63,6 +63,17 @@
             <label>เบอร์โทร<input name="phone"></label>
             <label>ที่อยู่<input name="address"></label>
           </div>
+          <fieldset class="menu-names">
+            <legend>ชื่อเมนู (เว้นว่างไว้ = ใช้ชื่อเดิม)</legend>
+            <div class="menu-names__grid">
+              <label>01 หน้าแรก<input name="menu:/" placeholder="Home" maxlength="40"></label>
+              <label>02 อีเวนต์<input name="menu:/event" placeholder="Event" maxlength="40"></label>
+              <label>03 ผลงาน<input name="menu:/work" placeholder="Works" maxlength="40"></label>
+              <label>04 แกลเลอรี<input name="menu:/gallery" placeholder="Gallery" maxlength="40"></label>
+              <label>05 เกี่ยวกับเรา<input name="menu:/about" placeholder="About" maxlength="40"></label>
+              <label>06 ติดต่อ<input name="menu:/contact" placeholder="Contact" maxlength="40"></label>
+            </div>
+          </fieldset>
           <label>โซเชียล (บรรทัดละหนึ่ง: ชื่อ | ลิงก์)<textarea name="socials" rows="4" placeholder="Instagram | https://instagram.com/flowd"></textarea></label>
           <div class="form__actions"><button class="btn btn--primary" type="submit">บันทึก</button><span class="saved" id="settings-saved"></span></div>
         </form>
