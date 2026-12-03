@@ -183,12 +183,43 @@ app.get('/api/works', (_req, res) => res.json(getWorks().filter((w) => w.publish
   return { ...pub, stills: (w.stills || []).filter((s) => !hidden.has(s.url)) };
 })));
 app.get('/api/settings', (_req, res) => res.json(readJSON(files.settings)));
-app.post('/api/contact', (req, res) => {
-  const { name = '', email = '', message = '' } = req.body || {};
-  if (!String(message).trim() || !/^\S+@\S+\.\S+$/.test(email)) return res.status(400).json({ error: 'invalid' });
+// contact form: kept for the back office, and emailed through Resend when RESEND_API_KEY is set
+const contactHits = new Map(); // ip -> recent timestamps
+const htmlEsc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+async function mailContact(m) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) return 'skipped';
+  const to = process.env.CONTACT_TO || readJSON(files.settings).email;
+  const rows = [['ชื่อ', m.name], ['อีเมล', m.email], ['บริษัท', m.company], ['โทร', m.phone], ['ประเภทงาน', m.type], ['งบประมาณ', m.budget], ['วันที่ใช้งาน', m.date]].filter(([, v]) => v);
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: process.env.CONTACT_FROM || 'FlowD Website <onboarding@resend.dev>',
+      to: [to], reply_to: m.email,
+      subject: `งานใหม่จากเว็บ: ${m.name}${m.company ? ` (${m.company})` : ''}${m.type ? ` · ${m.type}` : ''}`,
+      text: rows.map(([k, v]) => `${k}: ${v}`).join('\n') + `\n\n${m.message}`,
+      html: `<table cellpadding="4">${rows.map(([k, v]) => `<tr><td><b>${k}</b></td><td>${htmlEsc(v)}</td></tr>`).join('')}</table><p style="white-space:pre-wrap">${htmlEsc(m.message)}</p>`,
+    }),
+  }).catch((e) => ({ ok: false, text: async () => e.message }));
+  if (!r.ok) { console.error('[contact] resend failed', r.status, await r.text()); return 'failed'; }
+  return 'sent';
+}
+app.post('/api/contact', async (req, res) => {
+  const b = req.body || {};
+  const str = (v, n) => String(v ?? '').trim().slice(0, n);
+  if (str(b.website, 200)) return res.json({ ok: true }); // honeypot: bots fill the hidden field
+  const m = { name: str(b.name, 120), email: str(b.email, 200), company: str(b.company, 160), phone: str(b.phone, 40),
+    type: str(b.type, 80), budget: str(b.budget, 80), date: str(b.date, 20), message: str(b.message, 5000) };
+  if (!m.name || !m.message || !/^\S+@\S+\.\S+$/.test(m.email)) return res.status(400).json({ error: 'invalid' });
+  const now = Date.now();
+  const hits = (contactHits.get(req.ip) || []).filter((t) => now - t < 10 * 60e3);
+  if (hits.length >= 5) return res.status(429).json({ error: 'too many' });
+  contactHits.set(req.ip, [...hits, now]);
+  const entry = { id: crypto.randomUUID(), ...m, createdAt: new Date().toISOString(), read: false };
+  entry.mailed = await mailContact(entry);
   const list = readJSON(files.messages);
-  list.unshift({ id: crypto.randomUUID(), name: String(name).slice(0, 120), email: String(email).slice(0, 200),
-    message: String(message).slice(0, 5000), createdAt: new Date().toISOString(), read: false });
+  list.unshift(entry);
   writeJSON(files.messages, list.slice(0, 1000));
   res.json({ ok: true });
 });

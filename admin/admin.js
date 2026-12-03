@@ -266,7 +266,8 @@ async function loadMessages() {
   $('#messages').innerHTML = list.length ? list.map((m) => `<li class="msg">
     <header><strong>${esc(m.name || '(ไม่ระบุชื่อ)')}</strong> <a href="mailto:${esc(m.email)}">${esc(m.email)}</a>
     <time>${new Date(m.createdAt).toLocaleString('th-TH')}</time><button class="link" data-del="${m.id}">ลบ</button></header>
-    <p>${esc(m.message).replace(/\n/g, '<br>')}</p></li>`).join('') : '<li class="empty">ยังไม่มีข้อความ</li>';
+    ${[m.company, m.phone, m.type, m.budget, m.date].filter(Boolean).length ? `<p class="msg__meta">${[m.company, m.phone, m.type, m.budget && `งบ ${m.budget}`, m.date && `วันที่ ${m.date}`].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    <p>${esc(m.message).replace(/\n/g, '<br>')}</p>${m.mailed === 'failed' ? '<p class="msg__meta">⚠ ส่งอีเมลไม่สำเร็จ</p>' : ''}</li>`).join('') : '<li class="empty">ยังไม่มีข้อความ</li>';
   $$('[data-del]').forEach((b) => b.addEventListener('click', async () => { await api(`/api/admin/messages/${b.dataset.del}`, { method: 'DELETE' }); loadMessages(); }));
 }
 

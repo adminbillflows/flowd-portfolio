@@ -223,3 +223,5 @@ a { color: inherit; text-decoration: none; }
   .drawer__head, .drawer__foot, .drawer__body { padding-left: 18px; padding-right: 18px; }
   .drawer__foot .btn { padding: 10px 16px; }
 }
+
+.msg__meta { font-size: 13px; opacity: .7; margin: 4px 0; }
