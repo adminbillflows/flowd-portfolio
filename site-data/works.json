@@ -94,11 +94,15 @@
     "color": "#2e2e2e",
     "featured": true,
     "published": true,
-    "cover": null,
+    "cover": {
+      "url": "/uploads/mx7caetz-9b4897f91a.jpg",
+      "type": "image",
+      "name": "sansiri-cover.jpg"
+    },
     "gallery": [],
     "order": 3,
     "createdAt": "2026-11-13T18:02:04.637Z",
-    "updatedAt": "2026-11-13T18:02:04.637Z"
+    "updatedAt": "2026-12-03T09:15:32.158Z"
   },
   {
     "id": "w05",
