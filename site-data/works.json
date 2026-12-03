@@ -392,11 +392,15 @@
     "color": "#b8400f",
     "featured": true,
     "published": true,
-    "cover": null,
+    "cover": {
+      "url": "/uploads/mx7cedfa-4db55b09a1.jpg",
+      "type": "image",
+      "name": "amazon-cover.jpg"
+    },
     "gallery": [],
     "order": 16,
     "createdAt": "2026-11-13T18:02:04.637Z",
-    "updatedAt": "2026-11-13T18:02:04.637Z"
+    "updatedAt": "2026-12-03T09:18:36.727Z"
   },
   {
     "id": "w18",
