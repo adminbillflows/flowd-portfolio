@@ -417,7 +417,21 @@ app.listen(PORT, () => {
   console.log(`  หลังบ้าน:  http://localhost:${PORT}/${ADMIN_PATH}/`);
   if (!process.env.ADMIN_KEY) console.log('  (ยังไม่ได้ตั้ง ADMIN_KEY ใช้ลิงก์เริ่มต้น ซึ่งเห็นได้ใน GitHub)');
   console.log('');
+  keepAwake();
 });
+
+// Render's free plan puts the site to sleep after 15 minutes without visitors, and the next visitor waits ~50s.
+// Visiting our own public address every 10 minutes counts as a visitor, so it never falls asleep.
+// Render sets RENDER_EXTERNAL_URL itself; KEEP_AWAKE=off turns this off (e.g. on a paid plan).
+function keepAwake() {
+  const url = process.env.KEEP_AWAKE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!url || process.env.KEEP_AWAKE === 'off') return;
+  const ping = () => fetch(new URL('/api/settings', url), { headers: { 'User-Agent': 'flowd-keep-awake' } })
+    .then((r) => r.status >= 500 && console.error('[keep-awake]', r.status))
+    .catch((e) => console.error('[keep-awake]', e.message));
+  setInterval(ping, 10 * 60_000).unref();
+  console.log(`  keep-awake: ${url} every 10 min`);
+}
 
 function loadEnv(file) {
   if (!fs.existsSync(file)) return;
