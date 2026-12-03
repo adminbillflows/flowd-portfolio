@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const token = process.env.GITHUB_TOKEN || '';
-const repo = process.env.GITHUB_REPO || 'adminbillflows/flowd-portfolio';
+const repo = process.env.GITHUB_REPO || 'ttttvworks-cmyk/flowd-portfolio';
 const branch = process.env.GITHUB_DATA_BRANCH || 'site-data';
 const DIR = 'site-data'; // folder inside the branch
 
