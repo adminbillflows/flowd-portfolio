@@ -1,15 +1,15 @@
 import gsap from 'gsap';
-import { esc, pad } from '../util.js';
+import { esc, pad, menuName } from '../util.js';
 import { placeholderURL } from '../placeholder.js';
 import { blip } from '../audio.js';
 
 const STATIC = import.meta.env.VITE_STATIC === '1';
 const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
-export const driftHTML = () => `<section class="gallery-page drift-page">
+export const driftHTML = (ctx) => `<section class="gallery-page drift-page">
   <header class="gallery-page__head">
-    <p class="page__kicker">03 — Works</p>
-    <h1 class="gallery-page__title">Works</h1>
+    <p class="page__kicker">03 — ${esc(menuName(ctx, '/work', 'Works'))}</p>
+    <h1 class="gallery-page__title">${esc(menuName(ctx, '/work', 'Works'))}</h1>
   </header>
   <div class="drift" data-drift><div class="drift__field"></div></div>
   <aside class="gal-info" aria-live="polite">

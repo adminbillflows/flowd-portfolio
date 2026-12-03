@@ -1,5 +1,5 @@
 import gsap from 'gsap';
-import { esc, pad, paragraphs, splitWords } from '../util.js';
+import { esc, pad, paragraphs, splitWords, menuName } from '../util.js';
 import { coverHTML } from '../media.js';
 import { placeholderURL } from '../placeholder.js';
 import { blip, whoosh } from '../audio.js';
@@ -78,16 +78,16 @@ function mountParallax(el) {
 
 export const eventList = {
   mode: 'event',
-  title: () => 'Event',
+  title: (ctx) => menuName(ctx, '/event', 'Event'),
   render(ctx) {
     const list = events(ctx);
     if (isPhone()) return list.length
-      ? panelsHTML({ view: 'event', kicker: `02 — Event · ${pad(list.length)}`, panels: list.map((w) => ({ cls: 'ph-event', html: card(w, ctx.works.indexOf(w), list.indexOf(w)) })) })
-      : panelsHTML({ view: 'event', kicker: '02 — Event', panels: [{ html: EMPTY }] });
+      ? panelsHTML({ view: 'event', kicker: `02 — ${esc(menuName(ctx, '/event', 'Event'))} · ${pad(list.length)}`, panels: list.map((w) => ({ cls: 'ph-event', html: card(w, ctx.works.indexOf(w), list.indexOf(w)) })) })
+      : panelsHTML({ view: 'event', kicker: `02 — ${esc(menuName(ctx, '/event', 'Event'))}`, panels: [{ html: EMPTY }] });
     return `<section class="page event">
       <header class="page__head">
-        <p class="page__kicker">02 — Event</p>
-        <h1 class="page__title">Event <sup>${pad(list.length)}</sup></h1>
+        <p class="page__kicker">02 — ${esc(menuName(ctx, '/event', 'Event'))}</p>
+        <h1 class="page__title">${esc(menuName(ctx, '/event', 'Event'))} <sup>${pad(list.length)}</sup></h1>
       </header>
       ${list.length ? `<div class="ev-grid">${list.map((w) => card(w, ctx.works.indexOf(w), list.indexOf(w))).join('')}</div>` : EMPTY}
     </section>`;
@@ -206,11 +206,11 @@ const ratio = (m) => (m.kind === 'clip' ? 'tall' : m.kind === 'video' ? 'wide' :
 
 export const eventDetail = {
   mode: 'event-detail',
-  title: (ctx, p) => ctx.works.find((w) => w.slug === p.slug)?.title || 'Event',
+  title: (ctx, p) => ctx.works.find((w) => w.slug === p.slug)?.title || menuName(ctx, '/event', 'Event'),
   render(ctx, p) {
     const wi = ctx.works.findIndex((w) => w.slug === p.slug);
     const w = ctx.works[wi];
-    if (!w) return `<section class="page"><h1 class="page__title">Not found</h1><p><a href="/event" data-link>← Event</a></p></section>`;
+    if (!w) return `<section class="page"><h1 class="page__title">Not found</h1><p><a href="/event" data-link>← ${esc(menuName(ctx, '/event', 'Event'))}</a></p></section>`;
     const items = media(w, wi);
     const tile = (m) => m.kind === 'video'
       ? `<a class="ev-item ev-item--video" href="${m.href}" data-link><img src="${esc(m.src)}" alt="" loading="lazy"><span class="ev-item__play">▶ ${esc(m.label)}</span></a>`
@@ -231,7 +231,7 @@ export const eventDetail = {
       <header class="gallery-page__head ev-float__head">
         <a class="back" href="/event" data-back><span class="arrow">←</span> กลับ</a>
         <div>
-          <p class="page__kicker"><a href="/event" data-link>Event</a>${w.client || w.year ? ` / ${esc([w.client, w.year].filter(Boolean).join(' · '))}` : ''}</p>
+          <p class="page__kicker"><a href="/event" data-link>${esc(menuName(ctx, '/event', 'Event'))}</a>${w.client || w.year ? ` / ${esc([w.client, w.year].filter(Boolean).join(' · '))}` : ''}</p>
           <h1 class="gallery-page__title ev-float__title">${esc(w.title)}</h1>
           ${w.description ? `<div class="ev-float__text">${paragraphs(w.description)}</div>` : ''}
         </div>
